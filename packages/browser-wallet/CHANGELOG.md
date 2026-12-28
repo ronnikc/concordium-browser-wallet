@@ -12,9 +12,14 @@
 ### Fixed
 
 -   Continue wallet recovery when an identity provider cannot be reached. Report incomplete checks and offer a retry.
--   Keep token visibility and addition dates per account and network. Ignore stale PLT discoveries and preserve manual edits.
+-   Keep token visibility and addition dates per account and network. Ignore stale PLT discoveries and preserve manual edits. Confirm changes only after saving and report failed writes.
 -   Show a clipboard error if copying fails and confirm only successful writes.
--   Offer a retry when Activity fails to load and ignore late results after account or network changes.
+-   Offer a retry when Activity fails to load and ignore late results after account or network changes. Allow failed Testnet CCD requests to be retried.
+-   Start Send with an empty amount and reject invalid grouping or excess precision before formatting or creating a transfer.
+-   Keep the sender, confirmation label and protocol-level token state tied to the account that opened Send.
+-   Remove only the completed Web3 ID credential from temporary storage and wait for cleanup to finish.
+-   Refresh displayed balances, amount validation and Send Max when account data or fees change. Never insert a negative maximum.
+-   Retry interrupted transaction checks on the original network. Show an unknown status on timeout and allow a status check without submitting again.
 
 ### Changed
 
