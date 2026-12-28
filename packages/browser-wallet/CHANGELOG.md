@@ -8,6 +8,10 @@
 -   Remember the most recently used approved account separately for each site and network.
 -   Show consent messages in V1 proof requests, and reject invalid V1 requests back to the dApp
 
+### Security
+
+-   Restrict internal wallet messages to extension contexts and recheck site permission before completing a Web3 ID credential request.
+
 ## 2.12.2
 
 ### Updated
