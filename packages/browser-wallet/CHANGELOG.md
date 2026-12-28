@@ -4,6 +4,7 @@
 
 ### Added
 
+-   Add a development-only Agent Wallet review flow with local MCP, sponsored registry encoding and simulated CCD and PLT purchases.
 -   Choose a confirmed account from this wallet as a transfer recipient without copying its address.
 -   Let a site offer complete ID or Web3 ID proof alternatives in one wallet prompt. Reject cancels the whole request.
 -   Allow sites to restrict presentation alternatives to one connected account.
