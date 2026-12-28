@@ -9,6 +9,18 @@
 -   Show consent messages in V1 proof requests, and reject invalid V1 requests back to the dApp
 -   Add sender checks for internal wallet messages and recheck site permission before completing Web3 ID credential requests.
 
+### Fixed
+
+-   Continue wallet recovery when an identity provider cannot be reached. Report incomplete checks and offer a retry.
+-   Keep token visibility and addition dates per account and network. Ignore stale PLT discoveries and preserve manual edits.
+-   Show a clipboard error if copying fails and confirm only successful writes.
+-   Offer a retry when Activity fails to load and ignore late results after account or network changes.
+
+### Changed
+
+-   Keep the checked accounts in the connection prompt in sync with the addresses shared with the site when deselecting or filtering accounts.
+-   Show full origins in Connected sites, filter them by search and list the current connected site first.
+
 ## 2.12.2
 
 ### Updated
