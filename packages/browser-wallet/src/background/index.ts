@@ -30,6 +30,7 @@ import { startMonitoringPendingStatus } from './confirmation';
 import { createCredentialFinishHandler } from './credential-finish';
 import { sendCredentialHandler } from './credential-deployment';
 import { createIdProofHandler, runIfValidProof } from './id-proof';
+import { createPresentationAccess } from './presentation-access';
 import { addIdpListeners, identityIssuanceHandler } from './identity-issuance';
 import bgMessageHandler from './message-handler';
 import { switchAccount } from './switchAccount';
@@ -561,12 +562,13 @@ forwardToPopup(
     withPromptEnd
 );
 
+const presentationAccess = createPresentationAccess(runIfAllowlisted, runIfAccountIsAllowlisted);
 forwardToPopup(
     MessageType.Web3IdProof,
     InternalMessageType.Web3IdProof,
-    runConditionComposer(runIfAllowlisted, runIfValidWeb3IdProof, withPromptStart()),
+    runConditionComposer(presentationAccess.check, runIfValidWeb3IdProof, withPromptStart()),
     appendUrlToPayload,
-    undefined,
+    presentationAccess.respond,
     withPromptEnd,
     (msg) => createMessageTypeFilter(MessageType.Web3IdProof)(msg) && !isAgeProof(msg.payload)
 );
