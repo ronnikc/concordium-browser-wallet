@@ -4,6 +4,7 @@
 
 ### Added
 
+-   Choose a confirmed account from this wallet as a transfer recipient without copying its address.
 -   Let a site offer complete ID or Web3 ID proof alternatives in one wallet prompt. Reject cancels the whole request.
 -   Switch accounts from the active site in the wallet picker, with explicit approval before sharing another address.
 -   Remember the most recently used approved account separately for each site and network.
@@ -12,6 +13,12 @@
 
 ### Fixed
 
+-   Keep the selected token ID when opening details, raw metadata, Send or Hide for a multi-token CIS-2 contract.
+-   Prevent repeated Send clicks during submission and report when a transfer could not be confirmed.
+-   Validate and merge Web3 ID backup files together and wait for storage before reporting success.
+-   Show unavailable Web3 ID status separately from pending credentials and ignore outdated registry replies.
+-   Show outgoing pending CCD transfers as debits and allow retrying failed transaction details.
+-   Keep token search results, pagination and selections scoped to the current search.
 -   Continue wallet recovery when an identity provider cannot be reached. Report incomplete checks and offer a retry.
 -   Keep token visibility and addition dates per account and network. Ignore stale PLT discoveries and preserve manual edits. Confirm changes only after saving and report failed writes.
 -   Show a clipboard error if copying fails and confirm only successful writes.

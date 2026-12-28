@@ -26,11 +26,16 @@ import { displayNameAndSplitAddress, displaySplitAddress, useCredential } from '
 import { AmountReceiveForm } from '@popup/popupX/shared/Form/TokenAmount/View';
 import { CCD_METADATA } from '@shared/constants/token-metadata';
 import { encodeMemo, formatCcdAmount, parseCcdAmount, parseTokenAmount } from '@popup/popupX/shared/utils/helpers';
-import { useTransactionSubmit } from '@popup/shared/utils/transaction-helpers';
+import {
+    TransactionSubmitError,
+    TransactionSubmitErrorType,
+    useTransactionSubmit,
+} from '@popup/shared/utils/transaction-helpers';
 import Button from '@popup/popupX/shared/Button';
 import { grpcClientAtom } from '@popup/store/settings';
 import { logError } from '@shared/utils/log-helpers';
 import { submittedTransactionRoute } from '@popup/popupX/constants/routes';
+import useSendGuard from './useSendGuard';
 
 import { CIS2_TRANSFER_NRG_OFFSET, showToken, useTokenMetadata } from './util';
 import {
@@ -52,12 +57,14 @@ const getTransactionType = (tokenType: string, memo?: string) => {
 };
 
 type Props = {
+    onBusy?(busy: boolean): void;
     sender: AccountAddress.Type;
     values: AmountReceiveForm;
     fee: CcdAmount.Type;
 };
 
-export default function SendFundsConfirm({ values, fee, sender }: Props) {
+export default function SendFundsConfirm({ values, fee, sender, onBusy }: Props) {
+    const { run, status, disabled } = useSendGuard(onBusy);
     const { t } = useTranslation('x', { keyPrefix: 'sendFunds' });
     const credential = useCredential(sender.address);
     const tokenMetadata = useTokenMetadata(values.token, sender);
@@ -201,8 +208,22 @@ export default function SendFundsConfirm({ values, fee, sender }: Props) {
                 )}
             </Card>
 
+            {(status === 'insufficientFunds' || status === 'unconfirmed') && (
+                <p role="alert">{status === 'insufficientFunds' ? t('insufficientFunds') : t('unconfirmed')}</p>
+            )}
             <Page.Footer>
-                <Button.Main onClick={submit} label={t('sendFunds')} disabled={unavailable || payload === undefined} />
+                <Button.Main
+                    onClick={() =>
+                        run(
+                            submit,
+                            (error) =>
+                                error instanceof TransactionSubmitError &&
+                                error.type === TransactionSubmitErrorType.InsufficientFunds
+                        )
+                    }
+                    label={status === 'sending' ? t('sending') : t('sendFunds')}
+                    disabled={disabled || unavailable || payload === undefined || tokenName === undefined}
+                />
             </Page.Footer>
         </Page>
     );

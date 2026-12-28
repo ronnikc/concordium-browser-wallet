@@ -381,6 +381,7 @@ type ValueVariantProps =
       };
 
 export type TokenAmountViewProps = {
+    receiverPicker?: ReactNode;
     /** The CCD balance used to check transaction fee coverage */
     ccdBalance: CcdAmount.Type;
     /** The label used for the button setting the amount to the maximum possible */
@@ -608,6 +609,7 @@ export default function TokenAmountView(props: TokenAmountViewProps) {
                         <ErrorMessage className="capture__main_small" exclamationIcon>
                             {props.form.formState.errors.receiver?.message}
                         </ErrorMessage>
+                        {props.receiverPicker}
                     </div>
                     {token.tokenType !== 'cis2' && (
                         <div className="token-amount_memo">

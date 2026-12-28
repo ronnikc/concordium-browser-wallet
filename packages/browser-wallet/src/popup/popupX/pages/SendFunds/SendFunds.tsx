@@ -36,6 +36,7 @@ import { encodeMemo, parseTokenAmount } from '@popup/popupX/shared/utils/helpers
 import { grpcClientAtom, networkConfigurationAtom } from '@popup/store/settings';
 import { logError } from '@shared/utils/log-helpers';
 import FullscreenNotice from '@popup/popupX/shared/FullscreenNotice';
+import AccountRecipient from './AccountRecipient';
 import SendFundsConfirm from './Confirm';
 import { CIS2_TRANSFER_NRG_OFFSET, useTokenMetadata } from './util';
 
@@ -145,6 +146,7 @@ function SendFunds({ address }: SendFundsProps) {
         [token, address, amount, memo, contractClient, metadata?.decimals, getFee]
     );
 
+    const [sending, setSending] = useState(false);
     const [showConfirmationPage, setShowConfirmationPage] = useState(false);
     const onSubmit = () => {
         if (fee && metadata && !metadata.moduleState?.denyList) setShowConfirmationPage(true);
@@ -156,8 +158,11 @@ function SendFunds({ address }: SendFundsProps) {
 
     return (
         <>
-            <FullscreenNotice open={showConfirmationPage} onClose={() => setShowConfirmationPage(false)}>
-                {fee && <SendFundsConfirm sender={address} values={form.getValues()} fee={fee} />}
+            <FullscreenNotice
+                open={showConfirmationPage}
+                onClose={sending ? undefined : () => setShowConfirmationPage(false)}
+            >
+                {fee && <SendFundsConfirm onBusy={setSending} sender={address} values={form.getValues()} fee={fee} />}
             </FullscreenNotice>
             <Page className="send-funds-container">
                 <div className="send-funds-scroll-wrapper">
@@ -172,6 +177,7 @@ function SendFunds({ address }: SendFundsProps) {
                                 <TokenAmount
                                     buttonMaxLabel={t('sendMax')}
                                     receiver
+                                    receiverPicker={<AccountRecipient sender={address.address} form={form} />}
                                     fee={fee ?? CcdAmount.zero()}
                                     form={form}
                                     accountInfo={accountInfo}
