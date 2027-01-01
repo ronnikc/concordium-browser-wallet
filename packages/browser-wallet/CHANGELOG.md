@@ -24,6 +24,7 @@
 ### Fixed
 
 -   The globe opens the connected sites. It opened the account list, which the account name below it opens as well.
+-   The right passcode no longer shows as incorrect after Chrome stopped the idle background of the wallet, for example when opening the seed phrase. The wallet asks for the passcode again before it opens a page that needs it, such as saving the seed phrase or sending.
 -   `sendSponsoredTransaction` no longer fails with "Site is not whitelisted" when given an `AccountAddress` object.
 -   Continue wallet recovery when an identity provider cannot be reached. Report incomplete checks and offer a retry.
 -   Show a clipboard error if copying fails and confirm only successful writes.
