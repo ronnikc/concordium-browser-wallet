@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAtomValue } from 'jotai';
+import { AccountAddress, ConcordiumGRPCClient } from '@concordium/web-sdk';
 import { useAsyncMemo } from 'wallet-common-helpers';
 import { grpcClientAtom } from '@popup/store/settings';
 import { usePrivateKey } from '@popup/shared/utils/account-helpers';
@@ -28,7 +29,6 @@ export const explorerLink = ({ network, index, subindex }: Registry, token: stri
 type Account = { address: string; name: string };
 type Props = {
     accounts: Account[];
-    current: string;
     /** The account that the connected agent already pays from. */
     payer?: string;
     registry: Registry;
@@ -40,27 +40,39 @@ type Props = {
     /** Open the page of the wallet that creates an account. */
     create: () => void;
 };
+
+/** What each account can spend, in microCCD. */
+function useHoldings(client: ConcordiumGRPCClient, accounts: string[]) {
+    const [held, setHeld] = useState<Record<string, bigint>>({});
+    useEffect(() => {
+        let stopped = false;
+        accounts.forEach((address) =>
+            client.getAccountInfo(AccountAddress.fromBase58(address)).then(
+                ({ accountAvailableBalance: { microCcdAmount } }) =>
+                    !stopped && setHeld((all) => ({ ...all, [address]: microCcdAmount })),
+                () => undefined
+            )
+        );
+        return () => {
+            stopped = true;
+        };
+    }, [client, accounts.join()]);
+    return held;
+}
 type CardChoice = 'sign' | 'own' | 'none';
 
-export default function Identity({
-    accounts,
-    current,
-    payer: paying,
-    registry,
-    ids,
-    change,
-    next,
-    skip,
-    create,
-}: Props) {
+export default function Identity({ accounts, payer: paying, registry, ids, change, next, skip, create }: Props) {
     const client = useAtomValue(grpcClientAtom);
     const [shown, show] = useState<string | undefined>(() => ids.find((id) => !isComplete(id))?.key ?? ids[0]?.key);
     const [form, setForm] = useState<'new' | 'existing' | undefined>(ids.length ? undefined : 'new');
     const [name, setName] = useState('');
-    // The agent should pay from another account than the one that owns the ID.
+    // The first account is the main one, and the newest is most likely the one that was made for the agent. Do not
+    // depend on the account that is open: after creating one for the agent, that is often the new one.
     const other = (address?: string) => accounts.find((a) => a.address !== address)?.address ?? accounts[0].address;
-    const [owner, setOwner] = useState(current === paying ? other(paying) : current);
-    const [payer, setPayer] = useState(paying ?? other(current));
+    const [owner, setOwner] = useState(other(paying));
+    const [payer, setPayer] = useState(paying ?? accounts[accounts.length - 1].address);
+    const held = useHoldings(client, form === 'new' ? [owner, payer] : []);
+    const mixedUp = owner !== payer && (held[payer] ?? BigInt(0)) > (held[owner] ?? held[payer]);
     const [choice, setChoice] = useState<CardChoice>('sign');
     const [url, setUrl] = useState('');
     const [digest, setDigest] = useState('');
@@ -140,7 +152,7 @@ export default function Identity({
             </button>
         );
     }
-    const accountSelect = (title: string, value: string, set: (v: string) => void, ownerToo = false) => (
+    const accountSelect = (title: string, hint: string, value: string, set: (v: string) => void, ownerToo = false) => (
         <label>
             {title}
             <select value={value} onChange={(e) => set(e.target.value)}>
@@ -151,6 +163,10 @@ export default function Identity({
                     </option>
                 ))}
             </select>
+            <small>
+                {hint}
+                {held[value] !== undefined && ` Holds ${fromUnits(held[value].toString(), 6)} CCD.`}
+            </small>
         </label>
     );
     const alert = error && <p role="alert">{error}</p>;
@@ -204,11 +220,31 @@ export default function Identity({
                         onChange={(e) => setName(e.target.value)}
                     />
                 </label>
-                {accountSelect('Owner account', owner, (address) => {
+                {accountSelect('Your main account', 'It owns the ID. The agent cannot use it.', owner, (address) => {
                     setOwner(address);
                     if (address === payer) setPayer(other(address));
                 })}
-                {accountSelect('Account the agent pays from', payer, setPayer, true)}
+                {accountSelect(
+                    'The agent’s own account',
+                    'The agent pays from it. Keep only what it may spend there.',
+                    payer,
+                    setPayer,
+                    true
+                )}
+                {mixedUp && (
+                    <>
+                        <p role="alert">The agent’s account holds more than your main account. Are the two mixed up?</p>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setOwner(payer);
+                                setPayer(owner);
+                            }}
+                        >
+                            Swap the two accounts
+                        </button>
+                    </>
+                )}
                 {accounts.length < 2 && (
                     <>
                         <small>Your agent should pay from an account of its own, with only what it may spend.</small>

@@ -45,7 +45,8 @@ export type SendFundsLocationState = TokenPickerVariant;
 
 function SendFunds({ address }: SendFundsProps) {
     const { t } = useTranslation('x', { keyPrefix: 'sendFunds' });
-    const { state } = useLocation() as { state: SendFundsLocationState | null };
+    const { state: location } = useLocation() as { state: SendFundsLocationState | { to: string } | null };
+    const state = location && 'tokenType' in location ? location : null;
     const credential = useCredential(address.address);
     const grpcClient = useAtomValue(grpcClientAtom);
     const form = useForm<AmountReceiveForm>({
@@ -53,6 +54,7 @@ function SendFunds({ address }: SendFundsProps) {
         defaultValues: {
             token: state ?? { tokenType: 'ccd' },
             amount: '',
+            receiver: location && 'to' in location ? location.to : undefined,
         },
     });
     const accountInfo = useAccountInfo(credential);

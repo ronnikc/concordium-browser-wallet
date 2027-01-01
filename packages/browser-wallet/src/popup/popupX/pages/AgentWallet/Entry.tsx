@@ -5,7 +5,7 @@ import { credentialsAtom, selectedCredentialAtom } from '@popup/store/account';
 import { networkConfigurationAtom } from '@popup/store/settings';
 import { mainnet, testnet } from '@shared/constants/networkConfiguration';
 import { CreationStatus } from '@shared/storage/types';
-import { absoluteRoutes } from '@popup/popupX/constants/routes';
+import { absoluteRoutes, sendFundsRoute } from '@popup/popupX/constants/routes';
 import { AccountAddress } from '@concordium/web-sdk';
 import AgentWallet from './AgentWallet';
 import LiveAgent from './LiveAgent';
@@ -59,11 +59,11 @@ export default function AgentEntry() {
             {open === 'live' && (
                 <LiveAgent
                     key={network.genesisHash + current.address}
-                    current={current.address}
                     accounts={confirmed.map((c) => ({ address: c.address, name: c.credName }))}
                     close={close}
                     resume={resume}
                     create={create}
+                    fund={(from, to) => navigate(sendFundsRoute(AccountAddress.fromBase58(from)), { state: { to } })}
                     review={canReview ? () => setOpen('review') : undefined}
                 />
             )}
