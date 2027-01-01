@@ -22,7 +22,7 @@ On Mainnet the sponsor service of Concordium pays for both transactions. On Test
 
 ## Connect your agent
 
-1. Select **Connect your agent** and then **Copy instructions**.
+1. Select **On this computer** and then **Copy instructions**.
 2. Paste them into the AI agent on this computer. It does the rest. It may ask before it runs a command.
 3. Open the wallet again and select **Approve connection**.
 
@@ -36,7 +36,7 @@ Agents such as Claude or ChatGPT on the web cannot reach your computer. A relay 
 
 1. In the settings of your agent app, add a custom connector with the address `https://relay.agent-os-protocol.com/mcp`.
 2. Connect it. A page opens and shows a code.
-3. In the wallet, select the robot icon and **My agent is in a browser tab or on a phone**. Type the code within five minutes. Never type a code that someone sent you.
+3. In the wallet, select the robot icon and **In a browser tab or on a phone**. Type the code within five minutes. Never type a code that someone sent you.
 4. Set the limits, enter the accounts the agent may pay and select **Approve connection**.
 
 You approve each payment in the wallet, or you let the wallet pay automatically within your limits, to accounts that you name or to any account. Chrome must stay open. The relay sees each request, its amount and recipient, your account and your limits. It cannot change a limit. If someone took over the relay, they could change a request or invent one. So check the recipient before you pay. With automatic payments, it could take up to your limits. If you named accounts, the wallet pays only those. Agent OS Protocol runs it.

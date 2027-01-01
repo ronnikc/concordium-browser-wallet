@@ -408,7 +408,7 @@ export const agentInstructions = (
     sha256: string
 ) => `Set up my Concordium Agent Wallet on this computer. Do the steps yourself. Stop only when I have to act.
 
-1. You need to run commands on this computer itself, not in a cloud sandbox. If you cannot, tell me and stop.
+1. You need to run commands on this computer itself, not in the cloud. If you cannot, tell me and stop. If your app runs commands in a sandbox, run these outside it, and ask me when that needs my approval.
 2. Check for Node.js 22.16 or newer with "node --version". If it is missing, install the current LTS version from nodejs.org.
 3. Download the companion, a small program that runs only on this computer. The source is open.
    ${site}/agent-companion-${sha256.slice(0, 12)}.cjs
@@ -419,8 +419,9 @@ export const agentInstructions = (
    Use your own name: claude-desktop, claude-code, chatgpt, codex, antigravity, cursor or other. This installs the companion in .concordium-agent-wallet in my home folder, connects it to my browser and adds it to your MCP settings. If it prints MCP settings, add them yourself.
 6. Tell me to open the Concordium Agent Wallet in my browser, select the robot icon and follow the steps there until I select "Approve connection". Then run the "wait" command that setup printed. Repeat it until it says "Connected".
 7. Tell me in plain words what you may spend. If I must restart you before you see the MCP tools, say so. Until then use: node <installed file> call TOOL JSON
+   After the restart, call the MCP tool get_budget instead of "wait". Do not run setup again.
 
-Rules from now on: payments are real. Propose one only for something I asked you to pay for. I approve it in my wallet, unless I turned on automatic payments. Then check payment_status. Only "finalized" means paid. Never pay twice for the same order. Never ask for my seed phrase, passcode or private keys.`;
+Rules from now on: payments are real. Propose one only for something I asked you to pay for. I approve it in my wallet, unless I turned on automatic payments. I do every step in the wallet myself, so never click or type there. Then check payment_status. Only "finalized" means paid. Never pay twice for the same order. Never ask for my seed phrase, passcode or private keys.`;
 
 export async function liveInstructions() {
     const file = await (await fetch(chrome.runtime.getURL('agent-companion.cjs'))).arrayBuffer();

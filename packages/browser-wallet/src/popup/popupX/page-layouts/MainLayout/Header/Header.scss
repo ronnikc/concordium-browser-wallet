@@ -673,6 +673,27 @@ dialog.aw {
         background: #9bf4dc;
     }
 
+    button.aw-choice {
+        display: grid;
+        gap: 4px;
+        padding: 16px;
+        text-align: left;
+        border: 1px solid #30514b;
+        background: #152d29;
+
+        strong {
+            font-size: 16px;
+        }
+
+        small {
+            font-weight: 400;
+        }
+    }
+
+    button.aw-choice:hover {
+        background: #1f433c;
+    }
+
     button.aw-copy,
     button.aw-return {
         color: #83eccf;

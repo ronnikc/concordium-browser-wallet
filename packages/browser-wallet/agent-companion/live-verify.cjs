@@ -378,6 +378,15 @@ async function processes() {
         });
         assert(!configured.error, configured.error);
         assert(run(installed, 'wait').stdout.startsWith('Connected.'));
+        // A sandbox around the agent's commands forbids the connection. The message must say what to do.
+        const sandbox = path.join(home, 'sandbox.cjs');
+        fs.writeFileSync(
+            sandbox,
+            "const s=require('node:net');s.connect=()=>{const c=new s.Socket();setImmediate(()=>c.destroy(Object.assign(new Error('connect EPERM'),{code:'EPERM'})));return c}"
+        );
+        const refused = spawnSync(process.execPath, ['-r', sandbox, installed, 'wait'], { env, encoding: 'utf8' });
+        assert.equal(refused.status, 1);
+        assert.match(refused.stderr, /^blocked_by_sandbox \(EPERM\)\n.*outside the sandbox/);
         assert.equal(JSON.parse(run(installed, 'call', 'propose_payment', '{}').stdout).error, 'invalid_input');
 
         // Kill the service without cleanup. Several programs that need it at once start exactly one.

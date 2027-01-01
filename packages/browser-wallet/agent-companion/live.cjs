@@ -64,7 +64,11 @@ const hints = {
         'This is above a limit set by the owner. Network fees count too. Do not split the payment. The owner can edit the limits.',
     recipient_blocked: 'The owner has not allowed this recipient.',
     review_pending: 'Another payment is still waiting for the owner. Resolve that one first.',
+    blocked_by_sandbox:
+        'Your app stopped this command in its sandbox. Ask the owner to let the same command run outside the sandbox. ' +
+        'The MCP tools of concordium-agent-wallet are not affected. If you see them, get_budget tells you whether the wallet is connected.',
 };
+const blocked = ['EPERM', 'EACCES', 'EROFS'];
 const windows = process.platform === 'win32';
 const home = os.homedir();
 const launcher = path.join(home, directory, windows ? 'agent-wallet.bat' : 'agent-wallet');
@@ -297,7 +301,9 @@ async function cli(source) {
     try {
         await (Object.hasOwn(commands, mode) ? commands[mode]() : main(mode, ...rest));
     } catch (e) {
-        console.error(/^[a-z_]{1,48}$/.test(e.message) ? e.message : 'companion_unavailable');
+        let code = blocked.includes(e.code) ? 'blocked_by_sandbox' : 'companion_unavailable';
+        if (/^[a-z_]{1,48}$/.test(e.message)) code = e.message;
+        console.error(code + (e.code ? ` (${e.code})` : '') + (hints[code] ? '\n' + hints[code] : ''));
         process.exitCode = 1;
     }
 }

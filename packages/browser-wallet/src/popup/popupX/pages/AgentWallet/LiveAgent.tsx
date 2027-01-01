@@ -40,8 +40,9 @@ import { Amount, Robot, Row } from './parts';
 
 const views = {
     identity: 'Agent ID',
-    start: 'Connect your agent',
-    cloud: 'Agent outside this computer',
+    start: 'Where is your agent?',
+    local: 'Agent on this computer',
+    cloud: 'Agent in a browser tab or on a phone',
     limits: 'Spending limits',
     confirm: 'Permissions',
     home: 'Agent wallet',
@@ -278,9 +279,15 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
     const [name, setName] = useState('');
     const [loaded, setLoaded] = useState(false);
     const [taken, setTaken] = useState(false);
+    /** An agent on this computer that already asked to connect. */
+    const [caller, setCaller] = useState('');
     const [instructions, setInstructions] = useState('');
     const [copied, setCopied] = useState('');
     const [payer, setPayer] = useState(accounts[accounts.length - 1].address);
+    /** The Agent ID that the owner picked for the next connection. */
+    const [chosen, choose] = useState<string>();
+    /** The connected agent gets another Agent ID with another account. Until that is approved, nothing changes. */
+    const [switching, setSwitching] = useState(false);
     const [limits, setLimits] = useState<Record<string, Draft>>({ CCD: starter });
     const [asset, setAsset] = useState('CCD');
     const [anyone, setAnyone] = useState(true);
@@ -302,8 +309,9 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
     const paying = useRef(false);
     const dialog = useRef<HTMLDialogElement>(null);
     const grant = state?.grant ?? undefined;
-    const usable = grant && grant.network === network.genesisHash && accounts.some((a) => a.address === grant.payer);
-    const holder = grant?.payer ?? payer;
+    const usable =
+        !switching && grant && grant.network === network.genesisHash && accounts.some((a) => a.address === grant.payer);
+    const holder = switching ? payer : grant?.payer ?? payer;
     /** The agent is outside this computer, connected or about to be. */
     const remote = relay.asking ?? relay.connected;
     const [balance, setBalance] = useState<{ holder: string; info: AccountInfo }>();
@@ -329,6 +337,7 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
 
     function go(page: View) {
         setView(page);
+        if (!['limits', 'confirm'].includes(page)) setSwitching(false);
         setError('');
         setPasscode('');
         if (dialog.current) dialog.current.scrollTop = 0;
@@ -394,6 +403,8 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                 }
                 // A new agent gets its ID first. The owner can skip that.
                 if (!ready && !resume) go('identity');
+                // Chrome asks for its permission while the owner sets up an agent on this computer.
+                if (resume) go('local');
                 return;
             }
             setState(next);
@@ -418,7 +429,7 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
         go('confirm');
     }
     // Wait for the agent to finish its setup, then show its request.
-    const waiting = loaded && view === 'start' && !grant && hostReady();
+    const waiting = loaded && ['start', 'local'].includes(view) && !grant && hostReady();
     useEffect(() => {
         if (!waiting) return undefined;
         let stopped = false;
@@ -429,7 +440,9 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
             if (found?.requested) {
                 setName(found.requested);
                 setTaken(found.connected);
-                reviewPermissions();
+                // The owner may want to connect another one, so the first page only mentions it.
+                setCaller(found.requested);
+                if (view === 'local') reviewPermissions();
             } else timer = setTimeout(look, LOOKUP_INTERVAL);
         }
         look();
@@ -437,7 +450,7 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
             stopped = true;
             clearTimeout(timer);
         };
-    }, [waiting]);
+    }, [waiting, view]);
 
     // Keep the inbox current and reconcile sent payments with the chain while the dialog is open.
     const watching = Boolean(usable) && ['home', 'activity', 'receipt'].includes(view);
@@ -510,11 +523,29 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
         setAsset('CCD');
         go('limits');
     }
-    /** The finished Agent ID that names this account as its payer. The newest one comes first. */
-    function agentIdOf(address: string) {
-        const id = ids.find((i) => isComplete(i) && i.payer === address);
+    const finished = ids.filter((i) => isComplete(i) && accounts.some((a) => a.address === i.payer));
+    function profileOf(id?: AgentId) {
         if (!id?.token || !registry) return undefined;
         return { token: id.token, contract: `<${registry.index},${registry.subindex}>`, owner: id.owner };
+    }
+    /** The ID that the owner picked, or the newest finished one that names this account as its payer. */
+    const nextId =
+        finished.find((i) => i.key === chosen && i.payer === payer) ?? finished.find((i) => i.payer === payer);
+    function pickId(id: AgentId) {
+        choose(id.key);
+        setPayer(id.payer);
+    }
+    /** Another account means new permissions, because the wallet counts the spending of each account on its own. */
+    function switchTo(id: AgentId) {
+        if (!grant) return;
+        if (state?.orders.some((o) => ['approved', 'submitted'].includes(o.status)))
+            throw new Error('A payment is not final yet. Try again in a moment.');
+        edit();
+        setList(grant.rules.recipients?.filter((r) => r !== id.payer).join(', ') ?? '');
+        setName(grant.name);
+        pickId(id);
+        setTaken(true);
+        setSwitching(true);
     }
     const latest = state?.orders[0];
     const pending = state?.orders.find((o) => o.status === 'pending');
@@ -546,7 +577,9 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
         if (!grant.rules.automatic) return 'You approve each payment';
         return paysItself ? 'Pays automatically' : 'Automatic payments are off';
     }
-    const agentId = agentIdOf(usable ? grant.payer : payer);
+    const agentId = usable
+        ? grant.agentId ?? profileOf(finished.find((i) => i.payer === grant.payer))
+        : profileOf(nextId);
     const passcodeInput = (
         <label>
             Wallet passcode
@@ -571,6 +604,13 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                             registry={registry}
                             ids={ids}
                             change={setIds}
+                            current={usable ? grant.agentId?.token : undefined}
+                            select={(id) => {
+                                if (usable) return;
+                                pickId(id);
+                                // Remember it, because the owner often leaves the wallet before the agent asks.
+                                saveId(id).catch(() => undefined);
+                            }}
                             next={(id) => {
                                 if (!usable)
                                     return {
@@ -579,17 +619,20 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                                             // The first one in the list is the one that a new agent gets.
                                             await saveId(id);
                                             setIds(await loadIds(network.genesisHash));
-                                            setPayer(id.payer);
+                                            pickId(id);
                                             go('start');
                                         },
                                     };
-                                if (id.payer !== grant.payer || id.token === grant.agentId?.token) return undefined;
+                                if (id.token === grant.agentId?.token) return undefined;
+                                if (!accounts.some((a) => a.address === id.payer)) return undefined;
+                                if (id.payer !== grant.payer)
+                                    return { text: `Use this ID for ${grant.name}`, go: () => switchTo(id) };
                                 return {
                                     text: `Use this ID for ${grant.name}`,
                                     go: async () => {
                                         const { paused, ...profile } = grant;
                                         await send('configure', {
-                                            profile: { ...profile, agentId: agentIdOf(id.payer) },
+                                            profile: { ...profile, agentId: profileOf(id) },
                                         });
                                         go('home');
                                     },
@@ -601,6 +644,34 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                     )
                 );
             case 'start':
+                return (
+                    <>
+                        {caller && (
+                            <>
+                                <p role="status">{caller} on this computer wants to connect.</p>
+                                {button(`Review ${caller}`, reviewPermissions, true)}
+                            </>
+                        )}
+                        <button type="button" className="aw-choice" disabled={busy} onClick={() => go('cloud')}>
+                            <strong>In a browser tab or on a phone</strong>
+                            <small>Claude or ChatGPT on the web. You install nothing else.</small>
+                        </button>
+                        <button type="button" className="aw-choice" disabled={busy} onClick={() => go('local')}>
+                            <strong>On this computer</strong>
+                            <small>
+                                An app that can run commands, such as Claude Code or Codex. It installs a small helper
+                                program.
+                            </small>
+                        </button>
+                        <small>
+                            Your agent can only ask to pay. You approve each payment here, unless you allow automatic
+                            payments. Your keys stay in this wallet.
+                        </small>
+                        {!grant && jump('Agent ID', 'identity')}
+                        {review && button('Open offline review', review)}
+                    </>
+                );
+            case 'local':
                 return (
                     <>
                         <section className="aw-hero">
@@ -620,25 +691,19 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                             </ol>
                         </section>
                         {!grant && jump('My agent is in a browser tab or on a phone', 'cloud')}
-                        {!grant && jump('Agent ID', 'identity')}
                         {!grant && copied && <small role="status">Waiting for your agent…</small>}
                         <details>
                             <summary>Read the instructions</summary>
                             <code>{instructions}</code>
                         </details>
-                        <small>
-                            Your agent can only ask to pay. You approve each payment here, unless you allow automatic
-                            payments. Your keys stay in this wallet.
-                        </small>
-                        {review && button('Open offline review', review)}
                     </>
                 );
             case 'cloud':
                 return (
                     <>
                         <p>
-                            An agent such as Claude or ChatGPT on the web cannot reach this computer. A relay passes its
-                            requests on to this wallet.
+                            A relay passes the requests of your agent on to this wallet. The app needs a setting for
+                            custom connectors.
                         </p>
                         <section>
                             <ol>
@@ -692,7 +757,6 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                             cannot pay or change your limits. You approve each payment here, unless you allow automatic
                             payments.
                         </small>
-                        {jump('Back', 'start')}
                     </>
                 );
             case 'limits':
@@ -797,7 +861,7 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                             {!usable && (
                                 <section className="aw-hero">
                                     <Robot />
-                                    <h3>{name} wants to connect</h3>
+                                    <h3>{switching ? `Another account for ${name}` : `${name} wants to connect`}</h3>
                                     {remote && <p>It opens {remote.host} when you connect it.</p>}
                                     <p>
                                         {remote
@@ -808,6 +872,25 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                                             : ', and you approve each payment here.'}
                                     </p>
                                 </section>
+                            )}
+                            {!usable && finished.length > 1 && (
+                                <label>
+                                    Agent ID
+                                    <select
+                                        value={nextId?.key ?? ''}
+                                        onChange={(e) => {
+                                            const id = finished.find((i) => i.key === e.target.value);
+                                            if (id) pickId(id);
+                                        }}
+                                    >
+                                        {!nextId && <option value="">None for this account</option>}
+                                        {finished.map((i) => (
+                                            <option value={i.key} key={i.key}>
+                                                #{i.token} · {i.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
                             )}
                             {!usable && (
                                 <label>
@@ -878,7 +961,7 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                                 </>
                             )}
                             {button(
-                                usable ? 'Save permissions' : 'Approve connection',
+                                usable || switching ? 'Save permissions' : 'Approve connection',
                                 async () => {
                                     const joining = !usable && Boolean(relay.asking);
                                     if (rules.automatic) await automatic({ action: 'verify', passcode });
@@ -914,15 +997,18 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                             )}
                             <div className="aw-grid">
                                 {jump('Change limits', 'limits')}
-                                {usable
+                                {usable || switching
                                     ? jump('Cancel', 'home')
                                     : button('Not now', async () => {
                                           if (relay.asking) await askRelay({ action: 'cancel' });
                                           close();
                                       })}
-                                {!usable && !remote && copyInstructions('Copy instructions')}
+                                {!usable && !switching && !remote && copyInstructions('Copy instructions')}
                             </div>
-                            {!usable && !remote && jump('My agent is in a browser tab or on a phone', 'cloud')}
+                            {!usable &&
+                                !switching &&
+                                !remote &&
+                                jump('My agent is in a browser tab or on a phone', 'cloud')}
                         </>
                     )
                 );
@@ -1031,7 +1117,7 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                             {button('Edit limits', edit)}
                             {jump('Agent ID', 'identity')}
                             {source && !isLow && button('Add funds', () => fund(source, grant.payer))}
-                            {!remote && jump('Setup instructions', 'start')}
+                            {!remote && jump('Setup instructions', 'local')}
                             {jump('Revoke access', 'revoke')}
                         </div>
                         {grant.paused
