@@ -27,7 +27,8 @@ const tools = [
     {
         name: 'get_budget',
         description:
-            'Read the network, your Agent ID, the assets with their decimals and the remaining limits. Call this before proposing a payment.',
+            'Read the network, your Agent ID, the assets with their decimals, the remaining limits and the network fee. ' +
+            'largestPaymentNow is the most that fits with its fee. Call this before proposing a payment.',
         inputSchema: { type: 'object', additionalProperties: false, properties: {} },
     },
     {
@@ -62,6 +63,9 @@ const hints = {
     expired: 'Access or this request has expired. The owner can renew access in the wallet with Edit limits.',
     over_limit:
         'This is above a limit set by the owner. Network fees count too. Do not split the payment. The owner can edit the limits.',
+    network_fee_over_limit:
+        'The amount fits, but the network fee takes this payment above a limit set by the owner. get_budget shows the fee ' +
+        'and the largest payment that fits now. The owner can raise the daily limit, or wait until it starts again at 00:00 UTC.',
     recipient_blocked: 'The owner has not allowed this recipient.',
     review_pending: 'Another payment is still waiting for the owner. Resolve that one first.',
     blocked_by_sandbox:

@@ -9,7 +9,14 @@ import { ExtensionMessageHandler } from '@messaging';
 import { GRPCTIMEOUT } from '@shared/constants/networkConfiguration';
 import { storedCurrentNetwork } from '@shared/storage/access';
 import { logError } from '@shared/utils/log-helpers';
-import { callCompanion, isRemote, LiveOrder, settle, Transport } from '@popup/popupX/pages/AgentWallet/live';
+import {
+    callCompanion,
+    isRemote,
+    LiveOrder,
+    reportFees,
+    settle,
+    Transport,
+} from '@popup/popupX/pages/AgentWallet/live';
 import {
     parseCode,
     parseRelay,
@@ -29,6 +36,8 @@ const PING_INTERVAL = 20000;
 const SILENCE_LIMIT = 50000;
 const REPLY_TIMEOUT = 15000;
 const SETTLE_TIMEOUT = 8000;
+const FEE_TIMEOUT = 4000;
+const FEES_LAST = 60000;
 const LONGEST_WAIT = 60000;
 const MAX_MESSAGE = 16384;
 const REQUESTS_PER_HOUR = 30;
@@ -108,6 +117,20 @@ async function reconcile(id: unknown) {
     const client = new ConcordiumGRPCWebClient(network.grpcUrl, network.grpcPort, { timeout: GRPCTIMEOUT });
     await settle(client, order, direct);
 }
+/** The network fee of today belongs to the budget. Without it, the agent learns about the fee only when it is refused. */
+let feesOf = '';
+let feesAt = 0;
+async function refreshFees() {
+    const { grant, epoch } = await callCompanion('status', {}, direct);
+    const network = await storedCurrentNetwork.get();
+    if (!grant || network?.genesisHash !== grant.network) return;
+    const permission = `${grant.network}:${epoch}`;
+    if (feesOf === permission && Date.now() - feesAt < FEES_LAST) return;
+    const client = new ConcordiumGRPCWebClient(network.grpcUrl, network.grpcPort, { timeout: GRPCTIMEOUT });
+    await reportFees(client, grant, direct);
+    feesOf = permission;
+    feesAt = Date.now();
+}
 const within = (task: Promise<unknown>, time: number) =>
     Promise.race([
         task,
@@ -124,6 +147,11 @@ async function fromAgent(op: unknown, args: unknown) {
         await within(
             reconcile(input.id).catch(() => undefined),
             SETTLE_TIMEOUT
+        );
+    if (op === 'get_budget' || op === 'propose_payment')
+        await within(
+            refreshFees().catch(() => undefined),
+            FEE_TIMEOUT
         );
     return ask({ role: 'agent', op, args: input });
 }

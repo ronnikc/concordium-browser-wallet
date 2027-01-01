@@ -132,13 +132,13 @@ function assess(state, o, now, fee = 0n) {
         'over_limit'
     );
     const ccd = Object.hasOwn(grant.rules.assets, 'CCD') && grant.rules.assets.CCD;
-    requireThat(ccd || !fee || !grant.rules.automatic, 'over_limit');
+    requireThat(ccd || !fee || !grant.rules.automatic, 'network_fee_over_limit');
     if (!ccd || !fee) return;
     const total = fee + (o.asset === 'CCD' ? value : 0n);
     const used = book(state, 'CCD', now);
     requireThat(
         total + units(used.today) <= units(ccd.daily) && total + units(used.spent) <= units(ccd.total),
-        'over_limit'
+        'network_fee_over_limit'
     );
 }
 /** Forget old requests that were never approved, so an agent cannot fill the journal. What was paid stays. */
@@ -148,7 +148,23 @@ function tidy(state, now) {
     for (const o of Object.values(state.orders))
         if (over.includes(o.status) && !o.fee && o.created <= now - dayTime) delete state.orders[o.id];
 }
-function propose(state, args, now, perHour = Infinity) {
+/** The largest payment that fits now, with its network fee. */
+function largest(state, asset, now, fee) {
+    const { assets } = state.grant.rules;
+    const caps = assets[asset];
+    const b = book(state, asset, now);
+    if (b.count >= caps.count) return '0';
+    const ccd = Object.hasOwn(assets, 'CCD') && assets.CCD;
+    const used = ccd && book(state, 'CCD', now);
+    const room = ccd ? [units(ccd.daily) - units(used.today) - fee, units(ccd.total) - units(used.spent) - fee] : [];
+    if (room.some((n) => n < 0n) || (!ccd && fee && state.grant.rules.automatic)) return '0';
+    const most = [units(caps.per), units(caps.daily) - units(b.today), units(caps.total) - units(b.spent)];
+    if (asset === 'CCD') most.push(...room);
+    const least = most.reduce((a, n) => (n < a ? n : a));
+    return String(least > 0n ? least : 0n);
+}
+/** `fee` is what the wallet last reported for this asset. The exact fee counts when the payment is claimed. */
+function propose(state, args, now, perHour = Infinity, fee = 0n) {
     fields(args, ['order', 'origin', 'payTo', 'asset', 'amount']);
     requireThat(typeof args.order === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(args.order), 'invalid_order');
     merchantOrigin(args.origin);
@@ -180,7 +196,7 @@ function propose(state, args, now, perHour = Infinity) {
         expires: now + reviewTime,
         status: 'pending',
     };
-    assess(state, o, now);
+    assess(state, o, now, fee);
     requireThat(
         !Object.values(state.orders).some((x) => isOwn(state, x) && ['pending', 'approved'].includes(x.status)),
         'review_pending'
@@ -214,4 +230,4 @@ function refund(state, o, now, reason) {
     o.status = 'failed';
     o.reason = reason;
 }
-module.exports = { networks, address, sameAccount, empty, stop, isOwn, book, configure, propose, claim, refund };
+module.exports = { networks, address, sameAccount, empty, stop, isOwn, book, configure, largest, propose, claim, refund };

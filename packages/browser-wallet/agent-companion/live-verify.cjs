@@ -274,6 +274,32 @@ async function main() {
     await wallet('decline', { id: a4.id, reason: 'insufficient_funds' });
     const refused = await agent('payment_status', { id: a4.id });
     assert.deepEqual([refused.status, refused.reason], ['declined', 'insufficient_funds']);
+    // The wallet reports the fee. Then the agent sees what fits, and learns when only the fee is in the way.
+    const report = (values, by = auth) => app.dispatch({ role: 'wallet', op: 'fees', auth: by, args: { values } });
+    const budget = async (i = 0) => (await agent('get_budget')).assets[i];
+    assert.equal((await budget()).networkFee, undefined);
+    await assert.rejects(agent('fees', { values: { CCD: '1' } }));
+    await assert.rejects(report({ CCD: '1' }, 'x'), /unpaired/);
+    for (const bad of [{ CCD: '-1' }, { CCD: 1 }, { OTHER: '1' }, { constructor: '1' }]) await assert.rejects(report(bad));
+    assert.equal((await budget()).networkFee, undefined);
+    const untouched = disk;
+    await report({ CCD: '2500000', EURX: '4000000' });
+    assert.equal(disk, untouched, 'a fee must not write to disk');
+    assert.deepEqual([(await budget()).networkFee, (await budget()).largestPaymentNow], ['2500000', '2500000']);
+    assert.deepEqual([(await budget(1)).networkFee, (await budget(1)).largestPaymentNow], ['4000000', '3000000']);
+    await assert.rejects(buy('f1', { amount: '2500001' }), /^Error: network_fee_over_limit$/);
+    await assert.rejects(buy('f1', { amount: '3000001' }), /^Error: over_limit$/);
+    await report({ CCD: '5000001', EURX: '5000001' });
+    assert.deepEqual([(await budget()).largestPaymentNow, (await budget(1)).largestPaymentNow], ['0', '0']);
+    await assert.rejects(buy('f1', { asset: 'EURX', amount: '1' }), /network_fee_over_limit/);
+    await report({ CCD: '2500000' });
+    // The same order can be asked again with an amount that fits, and the exact fee decides when it is paid.
+    const f1 = await buy('f1', { amount: '2500000' });
+    await assert.rejects(wallet('claim', { id: f1.id, fee: '2500001' }), /network_fee_over_limit/);
+    await wallet('decline', { id: f1.id, reason: 'network_fee_over_limit' });
+    assert.equal((await agent('payment_status', { id: f1.id })).reason, 'network_fee_over_limit');
+    time += 900000;
+    assert.equal((await budget()).networkFee, undefined, 'an old fee is not shown');
     // Without a CCD limit there is nothing to pay automatic fees from.
     const { EURX } = profile.rules.assets;
     await wallet('configure', { profile: allow({ expires: time + day, assets: { EURX } }) });

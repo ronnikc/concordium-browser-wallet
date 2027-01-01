@@ -10,9 +10,11 @@ const hash = (value) => createHash('sha256').update(value).digest();
 const holds = (auth, stored) =>
     typeof auth === 'string' && Boolean(stored) && timingSafeEqual(hash(auth), Buffer.from(stored, 'hex'));
 const unresolved = ['pending', 'approved', 'submitted'];
-const refusals = ['over_limit', 'insufficient_funds', 'unknown_recipient'];
+const refusals = ['over_limit', 'network_fee_over_limit', 'insufficient_funds', 'unknown_recipient'];
 // The wallet looks every second while it pays automatically.
 const watchTime = 6000;
+// The chain changes its fees rarely and in small steps.
+const feeTime = 900000;
 const forAgent = (o) => ({
     id: o.id,
     order: o.order,
@@ -32,6 +34,8 @@ function service({ load, save, client, now = Date.now, perHour }) {
     const state = load() || policy.empty();
     let locked = false;
     let watched = 0;
+    /** What the wallet last read from the chain, for each asset. It can refuse a request early, never allow more. */
+    let fees = { at: 0, values: {} };
     function commit() {
         state.last = Math.max(now(), state.last);
         // Never continue on a partially committed reservation.
@@ -65,6 +69,10 @@ function service({ load, save, client, now = Date.now, perHour }) {
         };
     }
     const own = () => Object.values(state.orders).filter((o) => policy.isOwn(state, o));
+    const feeOf = (asset, time) =>
+        time - fees.at < feeTime && typeof asset === 'string' && Object.hasOwn(fees.values, asset)
+            ? units(fees.values[asset])
+            : undefined;
     function approval(time) {
         if (!state.grant.rules.automatic) return 'The owner approves every payment in the wallet.';
         if (!state.grant.paused && time - watched < watchTime)
@@ -79,11 +87,14 @@ function service({ load, save, client, now = Date.now, perHour }) {
             ...(grant.agentId ? { agentId: grant.agentId } : {}),
             paused: Boolean(grant.paused),
             approval: approval(now()),
-            fees: 'Network fees are paid in CCD and count towards the daily and total CCD limits.',
+            fees:
+                'Network fees are paid in CCD and count towards the daily and total CCD limits. ' +
+                'networkFee is the fee for one payment now. largestPaymentNow already leaves room for it.',
             recipients: grant.rules.recipients,
             expires: grant.rules.expires || null,
             assets: Object.entries(grant.rules.assets).map(([asset, caps]) => {
                 const b = policy.book(state, asset, now());
+                const fee = feeOf(asset, now());
                 const left = (limit, used) => String(units(limit) > units(used) ? units(limit) - units(used) : 0n);
                 return {
                     asset,
@@ -92,6 +103,9 @@ function service({ load, save, client, now = Date.now, perHour }) {
                     leftToday: left(caps.daily, b.today),
                     leftTotal: left(caps.total, b.spent),
                     paymentsLeftToday: Math.max(0, caps.count - b.count),
+                    ...(fee === undefined
+                        ? {}
+                        : { networkFee: String(fee), largestPaymentNow: policy.largest(state, asset, now(), fee) }),
                 };
             }),
         };
@@ -123,7 +137,7 @@ function service({ load, save, client, now = Date.now, perHour }) {
             return budget();
         }
         if (op === 'propose_payment') {
-            const o = policy.propose(state, args, time, perHour);
+            const o = policy.propose(state, args, time, perHour, feeOf(args.asset, time));
             commit();
             return forAgent(o);
         }
@@ -137,6 +151,7 @@ function service({ load, save, client, now = Date.now, perHour }) {
         return forAgent(o);
     }
     function disconnect() {
+        fees = { at: 0, values: {} };
         policy.stop(state);
         Object.assign(state, { grant: null, authority: null, requested: null });
     }
@@ -241,6 +256,14 @@ function service({ load, save, client, now = Date.now, perHour }) {
                 paused: !state.grant || Boolean(state.grant.paused),
                 open: Boolean(state.grant) && own().some((o) => unresolved.includes(o.status)),
             };
+        }
+        if (op === 'fees') {
+            fields(args, ['values']);
+            const names = Object.keys(args.values ?? {});
+            requireThat(state.grant && names.every((a) => Object.hasOwn(state.grant.rules.assets, a)), 'invalid_input');
+            names.forEach((a) => units(args.values[a]));
+            fees = { at: time, values: { ...args.values } };
+            return {};
         }
         // Work on a copy. A refused request must not leave a half-applied policy or reservation behind.
         const before = structuredClone(state);

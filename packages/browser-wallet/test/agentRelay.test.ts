@@ -17,9 +17,15 @@ type Message = Record<string, any>;
 const mocked = (value: unknown) => value as any;
 
 let chain: 'received' | 'finalized' = 'finalized';
+let mockFee: bigint | undefined;
 jest.mock('@concordium/web-sdk', () => ({
     ...jest.requireActual('@concordium/web-sdk'),
+    convertEnergyToMicroCcd: () => jest.requireActual('@concordium/web-sdk').CcdAmount.fromMicroCcd(mockFee),
     ConcordiumGRPCWebClient: class {
+        getBlockChainParameters = async () => {
+            if (mockFee === undefined) throw new Error('offline');
+        };
+
         getBlockItemStatus = async () => ({
             status: chain,
             outcome: {
@@ -335,6 +341,19 @@ describe('an agent through a relay', () => {
         const expires = await configure();
         await tick();
         expect(relay.asked[relay.asked.length - 1]).toMatchObject({ type: 'renew', expires });
+    });
+
+    test('the agent sees the network fee, also while the wallet is closed', async () => {
+        await connected();
+        // Without a node the budget still arrives.
+        const read = async () => (await relay.call('get_budget')).result.assets[0];
+        expect((await read()).networkFee).toBeUndefined();
+        mockFee = BigInt(7000000);
+        expect(await read()).toMatchObject({ networkFee: '7000000', largestPaymentNow: '2000000' });
+        expect(await buy('a', { amount: '2000001' })).toMatchObject({ error: 'network_fee_over_limit' });
+        expect((await buy('a', { amount: '2000000' })).result.status).toBe('pending');
+        expect(await relay.call('fees', { values: { CCD: '1' } })).toMatchObject({ error: 'unknown_method' });
+        mockFee = undefined;
     });
 
     test('a flood of requests ends after 30 in an hour', async () => {

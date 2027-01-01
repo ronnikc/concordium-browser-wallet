@@ -296,7 +296,9 @@ describe('automatic agent payments', () => {
         expect(node.sent).toMatchObject([{ to: owner, amount: BigInt(2000000) }]);
         await expect(buy('two', '3000001', 'CCD', owner)).rejects.toThrow();
         node.fee = BigInt(7000000);
-        expect(await settled(await buy('three', '2000000', 'CCD', owner))).toMatchObject({ reason: 'over_limit' });
+        expect(await settled(await buy('three', '2000000', 'CCD', owner))).toMatchObject({
+            reason: 'network_fee_over_limit',
+        });
         expect(node.sent).toHaveLength(1);
     });
 
@@ -304,10 +306,13 @@ describe('automatic agent payments', () => {
         node.fee = BigInt(3000000);
         await turnOn();
         expect((await settled(await buy('one'))).status).toBe('finalized');
-        const refused = await settled(await buy('two', '3000000').catch(() => buy('two', '2500000')));
-        expect(refused).toMatchObject({ status: 'declined', reason: 'over_limit' });
+        // The fee rises after the wallet reported it. The exact one counts.
+        node.fee = BigInt(3500000);
+        const refused = await settled(await buy('two', '1000000'));
+        expect(refused).toMatchObject({ status: 'declined', reason: 'network_fee_over_limit' });
         expect(node.sent).toHaveLength(1);
         // It continues with a payment that fits.
+        node.fee = BigInt(3000000);
         expect((await settled(await buy('three', '1000000'))).status).toBe('finalized');
     });
 
@@ -327,11 +332,35 @@ describe('automatic agent payments', () => {
         await expect(buy('two', '400', 'EURX')).rejects.toThrow('over_limit');
         // Two fees fit in the 9 CCD of today, a third does not.
         expect((await settled(await buy('three', '100', 'EURX'))).status).toBe('finalized');
-        expect(await settled(await buy('four', '100', 'EURX'))).toMatchObject({
-            status: 'declined',
-            reason: 'over_limit',
-        });
+        await expect(buy('four', '100', 'EURX')).rejects.toThrow('network_fee_over_limit');
         expect(node.sent).toHaveLength(2);
+    });
+
+    test('tells the agent the network fee and the largest payment that fits with it', async () => {
+        node.fee = BigInt(7000000);
+        await turnOn();
+        const read = async () => (await agent('get_budget')).result.assets[0];
+        const budget = await until(read, (b) => Boolean(b.networkFee));
+        expect(budget).toMatchObject({ leftToday: '9000000', networkFee: '7000000', largestPaymentNow: '2000000' });
+        await expect(buy('one', '2000001')).rejects.toThrow('network_fee_over_limit');
+        expect((await settled(await buy('one', '2000000'))).status).toBe('finalized');
+        expect(await read()).toMatchObject({ leftToday: '0', largestPaymentNow: '0' });
+    });
+
+    test('still pays and refuses with a companion from before the fee was reported', async () => {
+        const { dispatch } = app;
+        app.dispatch = async (request) => {
+            const { op, args } = mocked(request);
+            if (op === 'fees') return { error: 'stale_review' };
+            if (args?.reason === 'network_fee_over_limit') return { error: 'invalid_reason' };
+            return dispatch(request);
+        };
+        await turnOn();
+        expect((await settled(await buy('one'))).status).toBe('finalized');
+        node.fee = BigInt(7000000);
+        expect(await settled(await buy('two'))).toMatchObject({ status: 'declined', reason: 'over_limit' });
+        expect(await ask({ action: 'status' })).toMatchObject({ active: true });
+        expect(node.sent).toHaveLength(1);
     });
 
     test('a rewritten companion journal cannot raise what the wallet spends', async () => {

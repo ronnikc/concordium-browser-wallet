@@ -10,6 +10,7 @@ import { useGetTransactionFee, useTransactionSubmit } from '@popup/shared/utils/
 import { mainnet } from '@shared/constants/networkConfiguration';
 import { allowHost, hostReady } from './host';
 import {
+    AgentError,
     AutomaticRequest,
     AutomaticState,
     callCompanion,
@@ -27,6 +28,7 @@ import {
     paymentTransaction,
     preflight,
     release,
+    reportFees,
     settle,
     Transport,
     viaRelay,
@@ -55,6 +57,7 @@ const views = {
 type View = keyof typeof views;
 const REFRESH_INTERVAL = 4000;
 const LOOKUP_INTERVAL = 2000;
+const REPORT_FEES_EVERY = 60000;
 const statusText: Record<LiveOrder['status'], string> = {
     pending: 'Waiting for you',
     approved: 'Not sent',
@@ -70,6 +73,7 @@ const reasonText: Record<string, string> = {
     not_included: 'The transaction expired before it reached a block.',
     not_signed: 'The payment was stopped before it was sent.',
     over_limit: 'The payment and its network fee are above a limit.',
+    network_fee_over_limit: 'The network fee takes this payment above a limit.',
     insufficient_funds: 'The account does not hold enough for the payment and the network fee.',
     unknown_recipient: 'The recipient account does not exist on this network or is not allowed.',
 };
@@ -103,7 +107,10 @@ async function automatic(request: AutomaticRequest): Promise<AutomaticState> {
     if (reply.error) throw new Error(reply.error);
     return reply;
 }
-const messageOf = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Unable to complete this step.');
+const messageOf = (e: unknown) => {
+    if (e instanceof AgentError && e.kind === 'companion' && e.code && reasonText[e.code]) return reasonText[e.code];
+    return e instanceof Error && e.message ? e.message : 'Unable to complete this step.';
+};
 
 type Draft = { per: string; daily: string; total: string; count: string; decimals: number };
 const blank = (decimals: number): Draft => ({ per: '0', daily: '0', total: '0', count: '0', decimals });
@@ -458,6 +465,7 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
         if (!watching) return undefined;
         let stopped = false;
         let timer: ReturnType<typeof setTimeout>;
+        let reported = 0;
         async function tick() {
             try {
                 const background = await automatic({ action: 'status' });
@@ -467,6 +475,11 @@ export default function LiveAgent({ accounts, close, resume, review, create, fun
                 // eslint-disable-next-line no-await-in-loop
                 for (const order of background.active ? [] : next.orders.filter((o) => o.status === 'submitted'))
                     next = (await settle(client, order).catch(() => undefined)) ?? next;
+                if (!background.active && next.grant && Date.now() - reported > REPORT_FEES_EVERY) {
+                    reported = Date.now();
+                    // Only information for the agent. An earlier companion does not know it.
+                    reportFees(client, next.grant).catch(() => undefined);
+                }
                 if (stopped || paying.current) return;
                 setOffline('');
                 setSession(background);

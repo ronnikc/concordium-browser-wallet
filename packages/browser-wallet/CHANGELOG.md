@@ -9,7 +9,7 @@
 -   Let a site offer complete ID or Web3 ID proof alternatives in one wallet prompt. Reject cancels the whole request.
 -   Allow sites to restrict presentation alternatives to one connected account.
 -   Add an Agent Wallet for real CCD and protocol-level token payments on Mainnet and Testnet. A local MCP agent proposes, and the owner approves each payment in the wallet. The agent installs the local companion from one copied message, and the owner approves the connection.
--   Let the Agent Wallet pay automatically within limits the owner approves with the passcode: recipients (named accounts or any account), amounts per payment, per day and in total, and an end date. Network fees count towards the limits, and the wallet shows them in euro too.
+-   Let the Agent Wallet pay automatically within limits the owner approves with the passcode: recipients (named accounts or any account), amounts per payment, per day and in total, and an end date. Network fees count towards the limits, and the wallet shows them in euro too. The agent sees the current fee and the largest payment that fits with it.
 -   Connect an agent outside this computer, for example in a browser tab, through a relay with a one-time code. The limits and the history stay in the wallet, the owner approves every payment or allows automatic payments within limits.
 -   Create an Agent ID in the Agent Wallet on Mainnet and Testnet: sign the Agent Card, mint the ID in the Concordium Agent Registry and link the account that pays. The sponsor service of Concordium pays for it on Mainnet. Agent OS Protocol hosts the card.
 -   Add a development-only Agent Wallet review flow with local MCP, sponsored registry encoding and simulated CCD and PLT purchases.

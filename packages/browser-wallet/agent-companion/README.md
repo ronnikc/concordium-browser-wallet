@@ -44,7 +44,7 @@ By default every payment needs a click. Under **Change limits** or **Edit limits
 -   The network fee counts towards the daily and lifetime CCD limits in both modes. It is about 7.4 CCD for a CCD transfer, so allow for it.
 -   The wallet window can be closed. The background of the extension keeps the key of the agent account in memory, and nothing else. The badge **AUTO** on the wallet icon shows that it is on.
 -   A pause, a revoked or edited permission, a network change, the end date or a browser restart stops it. Turning it on again needs the passcode. Until then requests wait for a click.
--   A request that does not fit is declined with a reason: `over_limit`, `insufficient_funds` or `unknown_recipient`.
+-   A request that does not fit is declined with a reason: `over_limit`, `network_fee_over_limit` (the amount fits, but not with the fee), `insufficient_funds` or `unknown_recipient`.
 -   The wallet keeps its own record of automatic payments and enforces the limits itself. A changed companion or journal cannot raise them.
 -   Payments go out one at a time. The next one normally waits until the previous one is final.
 
@@ -77,7 +77,7 @@ Start on Testnet. On Mainnet, make the first payment a small one to an account y
 
 | Tool              | Purpose                                                                                                                   |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `get_budget`      | Network, Agent ID, assets, decimals and remaining limits                                                                  |
+| `get_budget`      | Network, Agent ID, assets, decimals, remaining limits, network fee and the largest payment that fits with it              |
 | `propose_payment` | Ask for a payment: `order`, `origin`, `payTo`, `asset` and `amount` in atomic units. 1 CCD is `"1000000"`                 |
 | `payment_status`  | `pending`, `approved`, `submitted`, `finalized`, `failed`, `declined`, `cancelled` or `expired`. Only `finalized` is paid |
 | `cancel_proposal` | Withdraw a proposal that was not approved yet                                                                             |

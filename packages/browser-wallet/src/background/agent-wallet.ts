@@ -35,6 +35,7 @@ import {
     paymentTransaction,
     preflight,
     release,
+    reportFees,
     reserve,
     settle,
     Transport,
@@ -44,6 +45,7 @@ import { memoryStoreAccess, MemoryStoreKeys } from './memory-store';
 
 const INTERVAL = 1000;
 const REPLY_TIMEOUT = 25000;
+const REPORT_FEES_EVERY = 60000;
 const UNREACHABLE_AFTER = 300000;
 const FORGET_PASSCODE_AFTER = 30000;
 /** Let a payment reach finality before the next one, so that both get the right sequence number. */
@@ -60,6 +62,7 @@ type Session = {
 let session: Session | undefined;
 let ended: string | undefined;
 let sentAt = 0;
+let reportedAt = 0;
 /** For an agent that comes through a relay, this worker itself holds the request list. */
 let relayTransport: Transport | undefined;
 export const setRelayTransport = (transport: Transport) => {
@@ -166,7 +169,15 @@ async function signingKey(seed: string, grant: LiveGrant) {
 async function pay(s: Session, order: LiveOrder) {
     const { client, grant, epoch, transport } = s;
     const id = { epoch, id: order.id };
-    const refuse = (reason?: string) => callCompanion('decline', { ...id, reason }, transport);
+    const refuse = async (reason?: string) => {
+        try {
+            await callCompanion('decline', { ...id, reason }, transport);
+        } catch (e) {
+            // A companion from before 2.12.2.13 has no separate reason for the fee.
+            if (!(e instanceof AgentError) || e.code !== 'invalid_reason') throw e;
+            await callCompanion('decline', { ...id, reason: 'over_limit' }, transport);
+        }
+    };
     const { type, payload } = paymentTransaction(order);
     const sender = AccountAddress.fromBase58(grant.payer);
     const fee = await networkFee(client, order);
@@ -184,8 +195,8 @@ async function pay(s: Session, order: LiveOrder) {
     } catch (e) {
         // Nothing was signed.
         await forget(order.id);
-        if (e instanceof AgentError && e.code === 'over_limit') {
-            await refuse('over_limit');
+        if (e instanceof AgentError && ['over_limit', 'network_fee_over_limit'].includes(e.code ?? '')) {
+            await refuse(e.code);
             return;
         }
         // The companion may have reserved it before the reply was lost.
@@ -220,6 +231,11 @@ async function round(s: Session) {
         throw new AgentError('unapproved', 'The wallet was switched to another network.');
     const { epoch, paused, open } = await watchCompanion(transport);
     if (paused || epoch !== s.epoch) throw new AgentError('unapproved', 'The permissions were changed.');
+    if (Date.now() - reportedAt > REPORT_FEES_EVERY) {
+        reportedAt = Date.now();
+        // Only information for the agent. An earlier companion does not know it.
+        await reportFees(s.client, grant, transport).catch(() => undefined);
+    }
     if (!open) return;
     const { orders } = await callCompanion('status', {}, transport);
     let unsettled = false;
@@ -281,6 +297,7 @@ async function start(passcode: string) {
         throw e;
     }
     lastOpen = Date.now();
+    reportedAt = 0;
     chrome.action.setBadgeText({ text: 'AUTO' });
     run(session).catch(logError);
 }
