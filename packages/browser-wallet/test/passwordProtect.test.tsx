@@ -5,7 +5,7 @@ import { createRoot, Root } from 'react-dom/client';
 import PasswordProtect from '@popup/popupX/shared/PasswordProtect/PasswordProtect';
 import { encrypt } from '@shared/utils/crypto';
 
-const mockSession = jest.fn((_passcode: string) => Promise.resolve());
+const mockSession = jest.fn().mockResolvedValue(undefined);
 const mockSeed: { value?: unknown } = {};
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('jotai', () => ({ useAtomValue: () => mockSeed }));
@@ -17,17 +17,22 @@ jest.mock('@popup/shared/utils/background-storage-helpers', () => ({
     useMemoryStoreValue: () => ({ loading: false, value: '' }),
 }));
 jest.mock('@popup/popupX/shared/Page', () => {
-    const Part = ({ children }: { children: React.ReactNode }) => children;
+    function Part({ children }: { children: React.ReactNode }) {
+        return children;
+    }
     return Object.assign(Part, { Top: () => null, Main: Part, Footer: Part });
 });
 jest.mock('@popup/popupX/shared/Text', () => ({ MainRegular: () => null }));
 jest.mock('@popup/popupX/shared/Button', () => ({ Main: () => null }));
 let mockSubmit: (values: { currentPasscode: string }) => Promise<void>;
 const mockError = jest.fn();
-jest.mock('@popup/popupX/shared/Form/Password', () => () => null);
-jest.mock('@popup/popupX/shared/Form/Form', () => ({ onSubmit }: { onSubmit: typeof mockSubmit }) => {
-    mockSubmit = onSubmit;
-    return null;
+jest.mock('@popup/popupX/shared/Form/Password', () => 'input');
+jest.mock('@popup/popupX/shared/Form/Form', () => {
+    function MockForm({ onSubmit }: { onSubmit: typeof mockSubmit }) {
+        mockSubmit = onSubmit;
+        return null;
+    }
+    return MockForm;
 });
 jest.mock('@popup/shared/Form', () => ({ useForm: () => ({ setError: mockError, formState: {} }) }));
 
