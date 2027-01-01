@@ -45,7 +45,7 @@ export default function Header({
                 {!hideConnection && !menuOpen && !accountOpen && <AgentEntry />}
                 <Connection
                     hideConnection={hideConnection}
-                    onOpen={canSelectAccount && !menuOpen ? () => setAccountOpen(!accountOpen) : undefined}
+                    onOpen={canSelectAccount && !menuOpen ? () => setAccountOpen(false) : undefined}
                 />
             </div>
             <div className="main-header__bottom">

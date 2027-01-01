@@ -23,6 +23,7 @@
 
 ### Fixed
 
+-   The globe opens the connected sites. It opened the account list, which the account name below it opens as well.
 -   `sendSponsoredTransaction` no longer fails with "Site is not whitelisted" when given an `AccountAddress` object.
 -   Continue wallet recovery when an identity provider cannot be reached. Report incomplete checks and offer a retry.
 -   Show a clipboard error if copying fails and confirm only successful writes.

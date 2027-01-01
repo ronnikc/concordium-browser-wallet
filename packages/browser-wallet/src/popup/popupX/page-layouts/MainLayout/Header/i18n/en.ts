@@ -15,8 +15,8 @@ const t = {
     accountButton: {
         noAccounts: 'No accounts',
     },
+    connection: { sites: 'Connected sites' },
     accountSelector: {
-        site: 'Accounts for this site',
         approved: 'Approved',
         active: 'In use here',
         ask: 'Ask to connect',

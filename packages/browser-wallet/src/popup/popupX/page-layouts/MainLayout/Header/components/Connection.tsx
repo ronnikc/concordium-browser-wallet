@@ -8,11 +8,12 @@ import { storedAllowlistAtom, siteAccountsAtom } from '@popup/store/account';
 import { useCurrentOpenTabUrl } from '@popup/shared/utils/tabs';
 import { useSelectedCredential } from '@popup/shared/utils/account-helpers';
 import clsx from 'clsx';
-import { Location, useLocation } from 'react-router-dom';
-import { relativeRoutes } from '@popup/popupX/constants/routes';
+import { Location, useLocation, useNavigate } from 'react-router-dom';
+import { absoluteRoutes, relativeRoutes } from '@popup/popupX/constants/routes';
 
 type Props = {
     hideConnection?: boolean;
+    /** Called when the connected sites open. Leave it out where the owner should not leave the page. */
     onOpen?: () => void;
 };
 
@@ -25,7 +26,8 @@ interface ConnectionLocation extends Location {
 }
 
 export default function Connection({ hideConnection, onOpen }: Props) {
-    const { t } = useTranslation('x', { keyPrefix: 'header.accountSelector' });
+    const { t } = useTranslation('x', { keyPrefix: 'header.connection' });
+    const nav = useNavigate();
     const allowlist = useAtomValue(storedAllowlistAtom);
     const { pathname, state } = useLocation() as ConnectionLocation;
     const currentOpenTabUrl = useCurrentOpenTabUrl();
@@ -45,8 +47,12 @@ export default function Connection({ hideConnection, onOpen }: Props) {
         <button
             type="button"
             disabled={!onOpen || waitingForConnection}
-            onClick={onOpen}
-            aria-label={t('site')}
+            onClick={() => {
+                onOpen?.();
+                nav(absoluteRoutes.settings.accounts.connectedSites.path);
+            }}
+            title={t('sites')}
+            aria-label={t('sites')}
             className={clsx('main-header__connection', { hidden: hideConnection })}
         >
             <span className="main-header__connection_info">
