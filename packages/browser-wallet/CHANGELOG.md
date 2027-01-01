@@ -23,6 +23,8 @@
 
 ### Fixed
 
+-   Protect the stored seed phrase with 600,000 iterations of PBKDF2 instead of 10,000. An existing wallet is upgraded the next time it is unlocked. Encrypted files from earlier versions can still be imported.
+-   Going back from the details of a Web3 ID credential opens the list of credentials instead of an empty window. An address without a page opens the main page.
 -   The globe opens the connected sites. It opened the account list, which the account name below it opens as well.
 -   The right passcode no longer shows as incorrect after Chrome stopped the idle background of the wallet, for example when opening the seed phrase. The wallet asks for the passcode again before it opens a page that needs it, such as saving the seed phrase or sending.
 -   `sendSponsoredTransaction` no longer fails with "Site is not whitelisted" when given an `AccountAddress` object.

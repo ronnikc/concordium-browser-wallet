@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Raise this for every published build, so that a tester can see which one Chrome runs.
-const build = 11;
+const build = 12;
 const out = process.argv[2] && path.resolve(process.argv[2]);
 if (!out || fs.existsSync(out)) {
     console.error('Usage: node package.cjs <new output directory>');
