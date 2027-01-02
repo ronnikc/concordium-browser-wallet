@@ -6,7 +6,7 @@ on:
 
 env:
     dummy: 1 # change to force cache invalidation
-    node_version: 18.14.2
+    node_version: 22.24.0
 
 jobs:
     dependencies:

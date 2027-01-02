@@ -13,9 +13,12 @@ import {
     storedAcceptedTerms,
     storedAllowlist,
     storedCurrentNetwork,
+    storedCredentials,
+    storedSiteAccounts,
     storedSelectedAccount,
 } from '@shared/storage/access';
 
+import { resolveSiteAccount } from '@shared/siteAccounts';
 import { mainnet, stagenet, testnet } from '@shared/constants/networkConfiguration';
 import { ChromeStorageKey, NetworkConfiguration } from '@shared/storage/types';
 import { getTermsAndConditionsConfig } from '@shared/utils/network-helpers';
@@ -23,11 +26,15 @@ import { parsePayload } from '@shared/utils/payload-helpers';
 import { BackgroundSendTransactionPayload } from '@shared/utils/types';
 import { buildURLwithSearchParameters } from '@shared/utils/url-helpers';
 import { Buffer } from 'buffer/';
+import { noOp } from 'wallet-common-helpers';
 import { startMonitoringPendingStatus } from './confirmation';
+import { createCredentialFinishHandler } from './credential-finish';
 import { sendCredentialHandler } from './credential-deployment';
 import { createIdProofHandler, runIfValidProof } from './id-proof';
+import { createPresentationAccess } from './presentation-access';
 import { addIdpListeners, identityIssuanceHandler } from './identity-issuance';
 import bgMessageHandler from './message-handler';
+import { switchAccount } from './switchAccount';
 import { setupRecoveryHandler, startRecovery } from './recovery';
 import {
     forwardToPopup,
@@ -46,6 +53,8 @@ import {
     runIfValidWeb3IdProof,
     web3IdAddCredentialFinishHandler,
 } from './web3Id';
+import agentRelayHandler from './agent-relay';
+import agentWalletHandler from './agent-wallet';
 import { createMemoryStoreHandler, memoryStoreAccess, MemoryStoreKeys } from './memory-store';
 
 const rpcCallNotAllowedMessage = 'RPC Call can only be performed by whitelisted sites';
@@ -189,7 +198,10 @@ bgMessageHandler.handleMessage(
 
 chrome.tabs.onUpdated.addListener(
     (tabId, changeInfo, tab) =>
-        tab.url?.startsWith('http') && changeInfo.status === 'complete' && executeInjectScript(tabId)
+        tab.url?.startsWith('http') &&
+        changeInfo.status === 'complete' &&
+        // Chrome refuses it on its own error pages, on the pages of its store, and if the tab was closed meanwhile.
+        executeInjectScript(tabId).catch(noOp)
 );
 
 bgMessageHandler.handleMessage(
@@ -227,6 +239,9 @@ bgMessageHandler.handleMessage(createMessageTypeFilter(InternalMessageType.OpenP
 });
 
 bgMessageHandler.handleMessage(createMessageTypeFilter(InternalMessageType.MemoryStore), createMemoryStoreHandler);
+bgMessageHandler.handleMessage(createMessageTypeFilter(InternalMessageType.SwitchAccount), switchAccount);
+bgMessageHandler.handleMessage(createMessageTypeFilter(InternalMessageType.AgentWallet), agentWalletHandler);
+bgMessageHandler.handleMessage(createMessageTypeFilter(InternalMessageType.AgentRelay), agentRelayHandler);
 
 const NOT_WHITELISTED = 'Site is not whitelisted';
 
@@ -245,7 +260,7 @@ const runIfAccountIsAllowlisted: RunCondition<MessageStatusWrapper<undefined>> =
 
     if (sender.url !== undefined) {
         const allowlistedAccounts = allowlist[new URL(sender.url).origin];
-        if (allowlistedAccounts.includes(accountAddress)) {
+        if (allowlistedAccounts?.includes(accountAddress)) {
             return { run: true };
         }
     }
@@ -292,35 +307,18 @@ const ensureTransactionPayloadParse: RunCondition<MessageStatusWrapper<undefined
     return { run: true };
 };
 
-// TODO change this to find most recently selected account
-/**
- * Finds the most prioritized account that is connected to the provided site.
- * The priority is defined as:
- * 1. If the selected account is connected, then that is returned.
- * 1. The first account other than the selected account that is connected to the site. The order here
- * is defined by the order of the entries in the stored allowlist entry.
- * @param url the site to find an account that is connected to
- * @returns the highest priority account address that is connected to the site with the provided URL.
- */
 async function findPrioritizedAccountConnectedToSite(url: string): Promise<string | undefined> {
-    const urlOrigin = new URL(url).origin;
-    const selectedAccount = await storedSelectedAccount.get();
-    const allowlist = await storedAllowlist.get();
-
-    if (!selectedAccount || !allowlist) {
-        return undefined;
-    }
-
-    const connectedAccounts = allowlist[urlOrigin] ?? [];
-    if (connectedAccounts.includes(selectedAccount)) {
-        return selectedAccount;
-    }
-
-    if (connectedAccounts.length > 0) {
-        return connectedAccounts[0];
-    }
-
-    return undefined;
+    const { origin } = new URL(url);
+    const network = await getGenesisHash();
+    const [selected, grants, recent, credentials] = await Promise.all([
+        storedSelectedAccount.get(),
+        storedAllowlist.get(),
+        storedSiteAccounts.get(),
+        storedCredentials.get(network),
+    ]);
+    if (!selected || network !== (await getGenesisHash()) || (await isWalletLocked())) return undefined;
+    const valid = grants?.[origin]?.filter((address) => credentials?.some((c) => c.address === address));
+    return resolveSiteAccount(valid, recent?.[origin], selected);
 }
 
 /**
@@ -478,17 +476,7 @@ bgMessageHandler.handleMessage(createMessageTypeFilter(MessageType.GetSelectedCh
 
 bgMessageHandler.handleMessage(
     createMessageTypeFilter(MessageType.AddWeb3IdCredentialFinish),
-    (input, sender, respond) => {
-        if (!sender.url || !isAllowlisted(sender.url)) {
-            respond({ success: false, message: 'not allowlisted' });
-        }
-
-        web3IdAddCredentialFinishHandler(input.payload)
-            .then(() => respond({ success: true }))
-            .catch((error) => respond({ success: false, message: error.message }));
-
-        return true;
-    }
+    createCredentialFinishHandler(runIfAllowlisted, web3IdAddCredentialFinishHandler)
 );
 
 bgMessageHandler.handleMessage(createMessageTypeFilter(InternalMessageType.LoadWeb3IdBackup), loadWeb3IdBackupHandler);
@@ -582,12 +570,13 @@ forwardToPopup(
     withPromptEnd
 );
 
+const presentationAccess = createPresentationAccess(runIfAllowlisted, runIfAccountIsAllowlisted);
 forwardToPopup(
     MessageType.Web3IdProof,
     InternalMessageType.Web3IdProof,
-    runConditionComposer(runIfAllowlisted, runIfValidWeb3IdProof, withPromptStart()),
+    runConditionComposer(presentationAccess.check, runIfValidWeb3IdProof, withPromptStart()),
     appendUrlToPayload,
-    undefined,
+    presentationAccess.respond,
     withPromptEnd,
     (msg) => createMessageTypeFilter(MessageType.Web3IdProof)(msg) && !isAgeProof(msg.payload)
 );

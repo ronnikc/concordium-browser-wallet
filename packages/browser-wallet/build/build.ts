@@ -5,6 +5,7 @@ import { sassPlugin } from 'esbuild-sass-plugin';
 import svgrPlugin from 'esbuild-plugin-svgr';
 import { copy } from 'esbuild-plugin-copy';
 import fs from 'fs';
+import { bundle } from '../agent-companion/bundle.cjs';
 import { manifestPlugin } from './plugins/chrome-extension-manifest-v3';
 import { isDevelopmentBuild } from '../src/shared/utils/environment-helpers';
 
@@ -47,6 +48,8 @@ const config: BuildOptions = {
         // Without this the web-sdk is unable to be used in a web-worker. (Throws because document is undefined)
         'document.baseURI': '""',
     },
+    // The wallet runs the payment policy of the companion itself for an agent that comes through a relay.
+    alias: { 'node:crypto': './src/shared/node/crypto.ts', 'node:buffer': './src/shared/node/buffer.ts' },
     loader: { '.jpg': 'dataurl', '.png': 'dataurl' },
     plugins: [
         svgrPlugin(),
@@ -80,6 +83,8 @@ const config: BuildOptions = {
 };
 
 (async () => {
+    // The wallet reads this file to put its checksum in the agent instructions.
+    await bundle('dist/agent-companion.cjs');
     if (watch) {
         const ctx = await esbuild.context(config);
         await ctx.watch();

@@ -33,14 +33,15 @@ import Text from '@popup/popupX/shared/Text';
 import { CommonFieldProps, RequiredControlledFieldProps, RequiredUncontrolledFieldProps } from '../common/types';
 import { makeControlled, makeUncontrolled } from '../common/utils';
 import Button from '../../Button';
-import { formatTokenAmount, parseTokenAmount, removeNumberGrouping } from '../../utils/helpers';
+import { formatTokenAmount, parseTokenAmount, normalizeTokenAmount } from '../../utils/helpers';
 import ErrorMessage from '../ErrorMessage';
 import { Cis2TokenInfo, PltTokenInfo, TokenInfo } from './util';
 import { Select } from '../Select';
+import { maximumAmount } from './useTransferBalance';
 
 type AmountInputProps = Pick<
     InputHTMLAttributes<HTMLInputElement>,
-    'className' | 'type' | 'value' | 'onChange' | 'onBlur' | 'autoFocus'
+    'className' | 'type' | 'value' | 'onChange' | 'onBlur' | 'autoFocus' | 'placeholder'
 > &
     RequiredUncontrolledFieldProps<HTMLInputElement>;
 
@@ -380,6 +381,7 @@ type ValueVariantProps =
       };
 
 export type TokenAmountViewProps = {
+    receiverPicker?: ReactNode;
     /** The CCD balance used to check transaction fee coverage */
     ccdBalance: CcdAmount.Type;
     /** The label used for the button setting the amount to the maximum possible */
@@ -458,7 +460,7 @@ export default function TokenAmountView(props: TokenAmountViewProps) {
             default:
                 throw new Error('Unreachable');
         }
-    }, [token]);
+    }, [token, tokens]);
 
     useEffect(() => {
         const form = props.form as UseFormReturn<AmountForm>;
@@ -478,12 +480,18 @@ export default function TokenAmountView(props: TokenAmountViewProps) {
         [tokenDecimals]
     );
 
-    const availableAmount: bigint | undefined = useMemo(() => {
-        if (balance === undefined || token === undefined) {
-            return undefined;
-        }
-        return token.tokenType === 'ccd' ? balance - fee.microCcdAmount : balance;
-    }, [token, fee, balance]);
+    const availableAmount = maximumAmount(
+        balance,
+        fee.microCcdAmount,
+        ccdBalance.microCcdAmount,
+        token.tokenType === 'ccd'
+    );
+    const formMethods = props.form as UseFormReturn<AmountForm>;
+    // A refreshed balance can invalidate an amount even without another keystroke.
+    useEffect(() => {
+        if (formMethods.getFieldState('amount').isDirty && formMethods.getValues('amount'))
+            formMethods.trigger('amount');
+    }, [balance, ccdBalance.microCcdAmount, fee.microCcdAmount, tokenDecimals, token.tokenType]);
 
     const setMax = useCallback(() => {
         if (availableAmount === undefined) return;
@@ -518,11 +526,13 @@ export default function TokenAmountView(props: TokenAmountViewProps) {
 
     const validateAmount: Validate<string> = useCallback(
         (value) => {
+            if (balance === undefined && props.receiver) return t('form.tokenAmount.validation.balanceUnavailable');
             const [, fractions = ''] = value.split('.');
             if (fractions.length > tokenDecimals) {
                 return t('form.tokenAmount.validation.incorrectDecimals', { num: tokenDecimals });
             }
-            const sanitizedValue = removeNumberGrouping(value);
+            const sanitizedValue = normalizeTokenAmount(value, tokenDecimals);
+            if (sanitizedValue === undefined) return t('form.tokenAmount.validation.invalidAmount');
             if (token.tokenType === 'ccd') {
                 return validateTransferAmount(sanitizedValue, balance, tokenDecimals, fee.microCcdAmount);
             }
@@ -534,7 +544,7 @@ export default function TokenAmountView(props: TokenAmountViewProps) {
             }
             return validateTransferAmount(sanitizedValue, balance, selectedTokenMetadata.decimals);
         },
-        [balance, tokenDecimals, token, fee]
+        [balance, tokenDecimals, token, fee, ccdBalance.microCcdAmount, selectedTokenMetadata.decimals, props.receiver]
     );
 
     return (
@@ -557,6 +567,7 @@ export default function TokenAmountView(props: TokenAmountViewProps) {
                         className="heading_medium token-amount_amount_field"
                         register={(props.form as UseFormReturn<AmountForm>).register}
                         name="amount"
+                        placeholder={props.receiver ? formatAmount(0n) : undefined}
                         onBlur={handleAmountBlur}
                         rules={{
                             required: t('utils.amount.required'),
@@ -564,7 +575,11 @@ export default function TokenAmountView(props: TokenAmountViewProps) {
                             validate: (v) => validateAmount(v) ?? customValidateAmount?.(v),
                         }}
                     />
-                    <Button.Base className="capture__additional_small token-amount_amount_max" onClick={() => setMax()}>
+                    <Button.Base
+                        className="capture__additional_small token-amount_amount_max"
+                        disabled={availableAmount === undefined}
+                        onClick={() => setMax()}
+                    >
                         {buttonMaxLabel}
                     </Button.Base>
                 </div>
@@ -594,6 +609,7 @@ export default function TokenAmountView(props: TokenAmountViewProps) {
                         <ErrorMessage className="capture__main_small" exclamationIcon>
                             {props.form.formState.errors.receiver?.message}
                         </ErrorMessage>
+                        {props.receiverPicker}
                     </div>
                     {token.tokenType !== 'cis2' && (
                         <div className="token-amount_memo">

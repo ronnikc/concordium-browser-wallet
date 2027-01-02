@@ -58,11 +58,11 @@ const provider = await detectConcordiumProvider();
 const accountAddress = await provider.connect();
 ```
 
-N.B. In the current version, if the dApp is already allowlisted, but not by the currently selected account, the returned account will not actually be the most recently selected account, but instead the oldest account that has allowlisted the dApp.
+Selection is remembered separately for each origin and network. Switching to another account for a different site leaves this connection unchanged. On upgrade the wallet uses the previously selected account if approved, then the first approved account.
 
 ### getMostRecentlySelectedAccount
 
-To get the most recently selected account, or to check whether the wallet is connected without using connect, the `getMostRecentlySelectedAccount` can be invoked. The method returns a `Promise` resolving with the address of the most recently selected account in the wallet, or with undefined if the wallet is locked or there are no connected accounts in the wallet.
+Use `getMostRecentlySelectedAccount()` to read the active account for this origin on the selected network without opening a permission prompt. It resolves to `undefined` when locked or when no account is connected.
 
 ```typescript
 const provider = await detectConcordiumProvider();
@@ -94,7 +94,7 @@ const provider = await detectConcordiumProvider();
 const genesisHash = await provider.getSelectedChain();
 ```
 
-N.B. In the current version, if the currently selected account has not allowlisted the dApp, the returned account will not actually be the most recently selected account, but instead the oldest account that has allowlisted the dApp.
+The order of the approved addresses does not indicate which account is active. Use `getMostRecentlySelectedAccount()` and listen for `accountChanged`. Removing the active account selects the most recently used remaining approval, falling back to the first valid approval.
 
 ### sendTransaction
 
@@ -246,6 +246,71 @@ const challenge = '12346789ABCD';
 const provider = await detectConcordiumProvider();
 const verifiablePresentation = await provider.requestVerifiablePresentation(challenge, statement);
 ```
+
+### Request one of several proofs
+
+Use `requestIdProofAnyOf(accountAddress, alternatives, challenge)` for an account-bound ID proof or
+`requestVerifiablePresentationAnyOf(challenge, alternatives, accountAddress?)` for a presentation using account credentials,
+Web3 ID credentials, or both. Feature-detect the methods on older wallets. Existing requests still require
+all their statements. Anchored V1 requests and consent messages remain bound to their exact original request.
+
+The outer list is **OR**. Each of its 1 to 8 entries is a complete **AND** request in the usual SDK format.
+Repeat mandatory checks in every entry. Keep predicates that must hold for the same credential together in
+one credential statement. For instance, a verifier that accepts three distinct kinds of geographic evidence
+can offer `(adult AND residence) OR (adult AND nationality) OR (adult AND document issuer)`. A service that
+requires residence alone must never offer nationality or document issuer as substitutes.
+
+```typescript
+import type { CredentialStatements, IdStatement, VerifiableCredentialStatement } from '@concordium/web-sdk';
+
+// The verifier supplies the challenge, issuer lists, predicates and allowed combinations.
+const idOptions: IdStatement[] = countryPredicates.map((predicate) => [adultPredicate, predicate]);
+if (provider.requestIdProofAnyOf) {
+    const { alternativeIndex, proof } = await provider.requestIdProofAnyOf(accountAddress, idOptions, challenge);
+    await submitIdProof(alternativeIndex, proof);
+}
+
+// Web3 ID fields and values follow the issuer's schema. Either membership or certification
+// is acceptable here, and each alternative also requires the same account credential statement.
+const membership: VerifiableCredentialStatement = {
+    idQualifier: { type: 'sci', issuers: membershipRegistries },
+    statement: [{ type: 'AttributeInSet', attributeTag: 'tier', set: ['gold', 'platinum'] }],
+};
+const certification: VerifiableCredentialStatement = {
+    idQualifier: { type: 'sci', issuers: certificationRegistries },
+    statement: [{ type: 'AttributeInRange', attributeTag: 'level', lower: 3n, upper: 10n }],
+};
+const options: CredentialStatements[] = [[accountStatement, membership], [accountStatement, certification]];
+if (provider.requestVerifiablePresentationAnyOf) {
+    // Pass the account already connected to this site and selected for payment.
+    const { alternativeIndex, proof } = await provider.requestVerifiablePresentationAnyOf(
+        challenge, options, accountAddress
+    );
+    await submitPresentation(alternativeIndex, proof);
+}
+```
+
+The optional third argument accepts a Base58 address or an SDK account address. When provided, every
+alternative must contain at least one account credential statement. The wallet checks the site's permission
+for that address and restricts **all** account statements to that confirmed account. A Web3 ID statement can
+add a condition, but cannot replace the account statement or establish the holder's link to a payment.
+If the account cannot satisfy any option, the prompt says so and never switches to another account.
+Omit the argument for Web3 ID-only policies or when the user can choose any eligible account.
+
+For payments, record the expected payer with the server challenge. Check that the verified account credentials
+belong to that payer on the expected network. The wallet's selection alone cannot enforce this on the server.
+Use the older wallet flow only when the method is unavailable. Do not retry without the payer on an error.
+
+These are independent examples. Make one request using the API appropriate for your service.
+The wallet checks all options locally, initially shows the first satisfiable one and lets the user review
+another available option before approving. Reject ends the entire request. Never retry on rejection.
+Only range, membership and non-membership predicates are eligible. Raw attribute reveals require a separate request.
+
+The returned `proof` is the usual SDK proof or presentation for one option. The verifier learns which option
+the user chose. The zero-based `alternativeIndex` is an untrusted routing hint, not a signed policy decision.
+The server must verify the proof against its own stored challenge and **one complete allowed option**, including
+every mandatory predicate, credential grouping, issuer, credential validity and any required account binding.
+Never authorize based on the index or client-supplied policy alone. Do not infer that other options failed.
 
 ## Events
 

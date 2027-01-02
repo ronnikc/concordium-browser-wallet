@@ -4,7 +4,47 @@
 
 ### Added
 
+-   Switch accounts from the active site in the wallet picker, with explicit approval before sharing another address.
+-   Remember the most recently used approved account separately for each site and network.
+-   Let a site offer complete ID or Web3 ID proof alternatives in one wallet prompt. Reject cancels the whole request.
+-   Allow sites to restrict presentation alternatives to one connected account.
+-   Add an Agent Wallet for real CCD and protocol-level token payments on Mainnet and Testnet. A local MCP agent proposes, and the owner approves each payment in the wallet. The agent installs the local companion from one copied message, and the owner approves the connection.
+-   Let the Agent Wallet pay automatically within limits the owner approves with the passcode: recipients (named accounts or any account), amounts per payment, per day and in total, and an end date. Network fees count towards the limits, and the wallet shows them in euro too. The agent sees the current fee and the largest payment that fits with it.
+-   Connect an agent outside this computer, for example in a browser tab, through a relay with a one-time code. The limits and the history stay in the wallet, the owner approves every payment or allows automatic payments within limits.
+-   Create an Agent ID in the Agent Wallet on Mainnet and Testnet: sign the Agent Card, mint the ID in the Concordium Agent Registry and link the account that pays. The sponsor service of Concordium pays for it on Mainnet. Agent OS Protocol hosts the card.
+-   Add a development-only Agent Wallet review flow with local MCP, sponsored registry encoding and simulated CCD and PLT purchases.
 -   Show consent messages in V1 proof requests, and reject invalid V1 requests back to the dApp
+-   Add sender checks for internal wallet messages and recheck site permission before completing Web3 ID credential requests.
+
+### Changed
+
+-   Keep the checked accounts in the connection prompt in sync with the addresses shared with the site when deselecting or filtering accounts.
+-   Show full origins in Connected sites, filter them by search and list the current connected site first.
+
+### Fixed
+
+-   Chrome no longer lists an error for the wallet when a website does not load.
+-   Protect the stored seed phrase with 600,000 iterations of PBKDF2 instead of 10,000. An existing wallet is upgraded the next time it is unlocked. Encrypted files from earlier versions can still be imported.
+-   Going back from the details of a Web3 ID credential opens the list of credentials instead of an empty window. An address without a page opens the main page.
+-   The globe opens the connected sites. It opened the account list, which the account name below it opens as well.
+-   The right passcode no longer shows as incorrect after Chrome stopped the idle background of the wallet, for example when opening the seed phrase. The wallet asks for the passcode again before it opens a page that needs it, such as saving the seed phrase or sending.
+-   `sendSponsoredTransaction` no longer fails with "Site is not whitelisted" when given an `AccountAddress` object.
+-   Continue wallet recovery when an identity provider cannot be reached. Report incomplete checks and offer a retry.
+-   Show a clipboard error if copying fails and confirm only successful writes.
+-   Keep token visibility and addition dates per account and network. Ignore stale PLT discoveries and preserve manual edits. Confirm changes only after saving and report failed writes.
+-   Offer a retry when Activity fails to load and ignore late results after account or network changes. Allow failed Testnet CCD requests to be retried.
+-   Start Send with an empty amount and reject invalid grouping or excess precision before formatting or creating a transfer.
+-   Keep the sender, confirmation label and protocol-level token state tied to the account that opened Send.
+-   Remove only the completed Web3 ID credential from temporary storage and wait for cleanup to finish.
+-   Refresh displayed balances, amount validation and Send Max when account data or fees change. Never insert a negative maximum.
+-   Retry interrupted transaction checks on the original network. Show an unknown status on timeout and allow a status check without submitting again.
+-   Keep the selected token ID when opening details, raw metadata, Send or Hide for a multi-token CIS-2 contract.
+-   Prevent repeated Send clicks during submission and report when a transfer could not be confirmed.
+-   Validate and merge Web3 ID backup files together and wait for storage before reporting success.
+-   Show unavailable Web3 ID status separately from pending credentials and ignore outdated registry replies.
+-   Show outgoing pending CCD transfers as debits and allow retrying failed transaction details.
+-   Keep token search results, pagination and selections scoped to the current search.
+-   Choose a confirmed account from this wallet as a transfer recipient without copying its address.
 
 ## 2.12.2
 

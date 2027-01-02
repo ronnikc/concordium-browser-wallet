@@ -10,7 +10,7 @@ import { ConfirmedCredential, CreationStatus, WalletCredential } from '@shared/s
 import { useAccountInfo } from '@popup/shared/AccountInfoListenerContext';
 import { useFlattenedAccountTokens } from '@popup/pages/Account/Tokens/utils';
 import { getMetadataUnique } from '@shared/utils/token-helpers';
-import { autoAddPltToAccount, contractBalancesFamily } from '@popup/store/token';
+import { autoAddPltToAccount, contractBalancesFamily, tokensAtom } from '@popup/store/token';
 import { useBlockChainParameters } from '@popup/shared/BlockChainParametersProvider';
 import { displayCcdAsEur, formatTokenAmount } from '@popup/popupX/shared/utils/helpers';
 import Page from '@popup/popupX/shared/Page';
@@ -39,6 +39,7 @@ import { credentialsAtom, credentialsAtomWithLoading, selectedAccountAtom } from
 import { hasBeenSavedSeedAtom } from '@popup/store/settings';
 import { SuspendedStatus, useSuspendedStatus } from '@popup/popupX/shared/utils/pool-status-helpers';
 import Modal from '@popup/popupX/shared/Modal';
+import { tokenQuery } from '../TokenDetails/selection';
 
 /** Hook loading every fungible token added to the account. */
 function useAccountFungibleTokens(account: WalletCredential) {
@@ -51,7 +52,8 @@ function useAccountFungibleTokens(account: WalletCredential) {
  Called only from the MainPage, not from some global context in order to avoid conflicts between auto/manually/externally added tokens
  */
 const useAutoAddPlt = (accountInfo: AccountInfo | undefined) => {
-    const autoAddPlt = useMemo(() => autoAddPltToAccount(accountInfo), [accountInfo]);
+    const { loading } = useAtomValue(tokensAtom);
+    const autoAddPlt = useMemo(() => autoAddPltToAccount(loading ? undefined : accountInfo), [loading, accountInfo]);
     useAtom(autoAddPlt);
 };
 
@@ -301,8 +303,11 @@ function MainPageConfirmedAccount({ credential }: MainPageConfirmedAccountProps)
     const navToBuy = () => nav(absoluteRoutes.home.onramp.path);
     const navToTransactionLog = () =>
         nav(relativeRoutes.home.transactionLog.path.replace(':account', credential.address));
-    const navToTokenDetails = (contractIndex: string) =>
-        nav(absoluteRoutes.home.token.details.path.replace(':contractIndex', contractIndex));
+    const navToTokenDetails = (contractIndex: string, id: string) =>
+        nav({
+            pathname: absoluteRoutes.home.token.details.path.replace(':contractIndex', contractIndex),
+            search: tokenQuery(id),
+        });
     const navToPltDetails = (pltSymbol: string) =>
         nav(absoluteRoutes.home.token.plt.path.replace(':pltSymbol', pltSymbol));
 
@@ -354,7 +359,7 @@ function MainPageConfirmedAccount({ credential }: MainPageConfirmedAccountProps)
                             onClick={() =>
                                 token.contractIndex === PLT
                                     ? navToPltDetails(token.id)
-                                    : navToTokenDetails(token.contractIndex)
+                                    : navToTokenDetails(token.contractIndex, token.id)
                             }
                             key={`${token.contractIndex}.${token.id}`}
                             thumbnail={token.metadata.thumbnail?.url || ''}

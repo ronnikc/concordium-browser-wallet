@@ -13,7 +13,7 @@ This repository contains the implementation of the Concordium browser wallet, wh
 
 ### Prerequisites
 
--   Node.js version 18.14.2
+-   Node.js version 22.24.0
 -   Typescript installed globally `npm -g install typescript` (Used for running the post install script of wallet-common-helpers during `yarn install`)
 -   Yarn installed globally `npm -g install yarn` (The repository embeds yarn 3.2.0, but needs a global version for easy usage)
 

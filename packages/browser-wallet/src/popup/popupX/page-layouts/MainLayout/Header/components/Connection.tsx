@@ -1,16 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import { useTranslation } from 'react-i18next';
 import Globe from '@assets/svgX/UiKit/Interface/globe-world.svg';
 import Indicator from '@assets/svgX/UiKit/Custom/indicator-horisontal-s.svg';
 import { useAtomValue } from 'jotai';
-import { storedAllowlistAtom } from '@popup/store/account';
+import { resolveSiteAccount } from '@shared/siteAccounts';
+import { storedAllowlistAtom, siteAccountsAtom } from '@popup/store/account';
 import { useCurrentOpenTabUrl } from '@popup/shared/utils/tabs';
 import { useSelectedCredential } from '@popup/shared/utils/account-helpers';
 import clsx from 'clsx';
-import { Location, useLocation } from 'react-router-dom';
-import { relativeRoutes } from '@popup/popupX/constants/routes';
+import { Location, useLocation, useNavigate } from 'react-router-dom';
+import { absoluteRoutes, relativeRoutes } from '@popup/popupX/constants/routes';
 
 type Props = {
     hideConnection?: boolean;
+    /** Called when the connected sites open. Leave it out where the owner should not leave the page. */
+    onOpen?: () => void;
 };
 
 interface ConnectionLocation extends Location {
@@ -21,8 +25,9 @@ interface ConnectionLocation extends Location {
     };
 }
 
-export default function Connection({ hideConnection }: Props) {
-    const [isAccountConnectedToSite, setAccountConnectedToSite] = useState<boolean>();
+export default function Connection({ hideConnection, onOpen }: Props) {
+    const { t } = useTranslation('x', { keyPrefix: 'header.connection' });
+    const nav = useNavigate();
     const allowlist = useAtomValue(storedAllowlistAtom);
     const { pathname, state } = useLocation() as ConnectionLocation;
     const currentOpenTabUrl = useCurrentOpenTabUrl();
@@ -31,16 +36,26 @@ export default function Connection({ hideConnection }: Props) {
     const accountAddress = selectedCred?.address;
     const waitingForConnection = pathname.includes(relativeRoutes.prompt.connectionRequest.path);
 
-    useEffect(() => {
-        if (accountAddress && !allowlist.loading && url) {
-            const allowlistForUrl = allowlist.value[url];
-            setAccountConnectedToSite(allowlistForUrl?.includes(accountAddress) ?? false);
-        }
-    }, [accountAddress, allowlist, url]);
-
+    const recent = useAtomValue(siteAccountsAtom);
+    const isAccountConnectedToSite = !!(
+        url &&
+        accountAddress &&
+        !allowlist.loading &&
+        resolveSiteAccount(allowlist.value[url], recent[url], accountAddress) === accountAddress
+    );
     return (
-        <div className={clsx('main-header__connection', { hidden: hideConnection })}>
-            <div className="main-header__connection_info">
+        <button
+            type="button"
+            disabled={!onOpen || waitingForConnection}
+            onClick={() => {
+                onOpen?.();
+                nav(absoluteRoutes.settings.accounts.connectedSites.path);
+            }}
+            title={t('sites')}
+            aria-label={t('sites')}
+            className={clsx('main-header__connection', { hidden: hideConnection })}
+        >
+            <span className="main-header__connection_info">
                 <Globe />
                 <span
                     className={clsx('connection_status', {
@@ -50,7 +65,7 @@ export default function Connection({ hideConnection }: Props) {
                 >
                     <Indicator />
                 </span>
-            </div>
-        </div>
+            </span>
+        </button>
     );
 }

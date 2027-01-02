@@ -1,4 +1,5 @@
 /* eslint-disable max-classes-per-file */
+import { v4 as uuidv4 } from 'uuid';
 import { EventType } from '@concordium/browser-wallet-api-helpers';
 import {
     BaseMessage,
@@ -16,6 +17,29 @@ import {
 
 type Unsubscribe = () => void;
 type MessageFilter<M extends BaseMessage> = (msg: M) => boolean;
+
+const publicTypes = new Set<string>(Object.values(MessageType));
+const internalTypes = new Set<string>(Object.values(InternalMessageType));
+
+function isPublicRequest(msg: unknown): msg is WalletMessage & { messageType: MessageType } {
+    return (
+        isMessage(msg) &&
+        publicTypes.has(msg.messageType) &&
+        typeof msg.correlationId === 'string' &&
+        msg.correlationId.length > 0
+    );
+}
+
+function canDispatch(msg: WalletMessage, sender: chrome.runtime.MessageSender): boolean {
+    if (sender.id !== chrome.runtime.id) return false;
+    if (isPublicRequest(msg)) return true;
+    if (!internalTypes.has(msg.messageType)) return false;
+
+    // Content scripts share our extension ID. Conversely, the wallet's fullscreen page and
+    // separate prompt windows can have a tab. Use Chrome's sender URL and origin instead.
+    const root = chrome.runtime.getURL('/');
+    return !!sender.url?.startsWith(root) && (sender.origin === undefined || sender.origin === root.slice(0, -1));
+}
 
 export type PostMessageHandler<M extends BaseMessage | unknown = WalletResponse | WalletEvent> = (message: M) => void;
 
@@ -148,9 +172,9 @@ export class ContentMessageHandler {
     }
 
     private setupMessageBridge() {
-        // Propagate messages from inject -> extension
-        window.addEventListener('message', ({ data: msg }) => {
-            if (isMessage(msg)) {
+        // The page owns this channel. Only forward requests from the public wallet API.
+        window.addEventListener('message', ({ source, data: msg }: MessageEvent<unknown>) => {
+            if (source === window && isPublicRequest(msg)) {
                 chrome.runtime
                     .sendMessage(msg)
                     .then((response: WalletError | unknown) => {
@@ -166,9 +190,12 @@ export class ContentMessageHandler {
         });
 
         // Propagate events from extension -> inject
-        chrome.runtime.onMessage.addListener((msg) => {
-            if (isEvent(msg)) {
-                window.postMessage(msg);
+        const documentToken = uuidv4();
+        chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
+            if (msg?.querySiteDocument === true) {
+                respond(documentToken);
+            } else if (isEvent(msg) && (!msg.targetOrigin || msg.targetOrigin === window.location.origin)) {
+                window.postMessage(msg, msg.targetOrigin ?? '/');
             }
         });
     }
@@ -251,15 +278,27 @@ export class ExtensionsMessageHandler extends BaseMessageHandler<WalletMessage> 
             });
     }
 
+    public async broadcastChainChange(genesisHash: string) {
+        const tabs = await chrome.tabs.query({});
+        await Promise.all(
+            tabs.map(({ id }) =>
+                id === undefined
+                    ? undefined
+                    : this.sendEventToTab(id, new WalletEvent(EventType.ChainChanged, genesisHash))
+            )
+        );
+    }
+
     /**
      * Broadcast event of a specific type with an optional payload to open tabs with the provided URL.
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     public async broadcastToUrl(type: EventType, tabUrl: string, payload?: any): Promise<void[]> {
-        const tabsRestrictedToUrl = await chrome.tabs.query({ url: `${tabUrl}/*` });
+        const { origin } = new URL(tabUrl);
+        const tabsRestrictedToUrl = await chrome.tabs.query({});
         const sendToTabsPromises = tabsRestrictedToUrl
-            .filter((tab) => tab.id !== undefined)
-            .map((t) => this.sendEventToTab(t.id as number, new WalletEvent(type, payload)));
+            .filter((tab) => tab.id !== undefined && tab.url && new URL(tab.url).origin === origin)
+            .map((t) => this.sendEventToTab(t.id as number, new WalletEvent(type, payload, origin)));
         return Promise.all(sendToTabsPromises);
     }
 
@@ -283,8 +322,9 @@ export class ExtensionsMessageHandler extends BaseMessageHandler<WalletMessage> 
 
     private ensureHandlerArgs(handler: ExtensionMessageHandler): MessageHandler<WalletMessage> {
         return (msg, sender, respond) => {
-            if (sender === undefined || respond === undefined) {
-                throw new Error('Unreachable');
+            // Check before calling the handler, including the wrapper that consumes a one-shot listener.
+            if (!sender || !respond || !canDispatch(msg, sender)) {
+                return undefined;
             }
 
             return handler(msg, sender, respond);
@@ -309,7 +349,8 @@ export class ExtensionsMessageHandler extends BaseMessageHandler<WalletMessage> 
         try {
             const response = chrome.tabs.sendMessage(
                 tabId,
-                event
+                event,
+                { frameId: 0 }
                 // type returned from type definition is wrong compared to documentation: https://developer.chrome.com/docs/extensions/reference/tabs/#method-sendMessage
             ) as unknown as Promise<void>;
             await response;

@@ -24,7 +24,9 @@ const t = {
             },
             validation: {
                 insufficientCcd: 'Not enough CCD in account to cover transaction fee',
+                invalidAmount: 'Use a decimal point and group thousands in threes, for example 1,250.50.',
                 incorrectDecimals: 'Token only allows for a precision of {{ num }} decimals',
+                balanceUnavailable: 'Waiting for the token balance.',
             },
             memo: {
                 label: 'Memo',
@@ -58,6 +60,8 @@ const t = {
     },
     web3IdCard: {
         status: {
+            unavailable: 'Status unavailable',
+            checking: 'Checking credential…',
             active: 'Active',
             revoked: 'Revoked',
             expired: 'Expired',
@@ -92,6 +96,7 @@ const t = {
     messages: {
         addressCopied: 'Address copied',
         copied: 'Copied',
+        copyFailed: 'Could not copy. Check clipboard access and try again.',
     },
     passwordSession: {
         unlock: 'Unlock',

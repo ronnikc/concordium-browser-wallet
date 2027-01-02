@@ -2,6 +2,8 @@ const t = {
     manageTokenList: 'Manage Tokens',
     addToken: 'Add token',
     addSelected: 'Add selected tokens',
+    updated: 'Token list updated',
+    saveError: 'Could not save token changes. Please try again.',
     removed: 'Token removed',
     enterContract: 'Enter the token ID or contract index to select tokens from.',
     contractIndex: 'Contract index',
@@ -13,6 +15,8 @@ const t = {
     noTokensError: 'No valid tokens found',
     negativeIndex: 'Contract index cannot be negative',
     indexRequired: 'Token name or contract index is required',
+    lookupError: 'Unable to load tokens.',
+    retry: 'Retry',
     loadMore: 'Load More',
 };
 

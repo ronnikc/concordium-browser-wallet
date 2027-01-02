@@ -208,11 +208,35 @@ export const storedVerifiableCredentialMetadata = makeStorageAccessor<Record<str
     'local',
     ChromeStorageKey.VerifiableCredentialMetadata
 );
+// Called under web3IdCredentialLock. Keep the indexed, serialized credentials and their
+// shared JSON documents in one Chrome storage write, preserving every other network.
+export async function saveCredentialBackup(
+    genesisHash: string,
+    backup: {
+        verifiableCredentials: VerifiableCredential[];
+        schemas: Record<string, VerifiableCredentialSchema>;
+        metadata: Record<string, VerifiableCredentialMetadata>;
+    }
+) {
+    const key = ChromeStorageKey.VerifiableCredentials;
+    const current = await chrome.storage.local.get(key);
+    if ((await getGenesisHash()) !== genesisHash) throw Error('Network changed');
+    return chrome.storage.local.set({
+        [key]: { ...current[key], [genesisHash]: stringify(backup.verifiableCredentials) },
+        [ChromeStorageKey.VerifiableCredentialSchemas]: backup.schemas,
+        [ChromeStorageKey.VerifiableCredentialMetadata]: backup.metadata,
+    });
+}
+
 const indexedStoredAllowlist = makeIndexedStorageAccessor<Record<string, string[]>>(
     'local',
     ChromeStorageKey.Allowlist
 );
 export const storedAllowlist = useIndexedStorage(indexedStoredAllowlist, getGenesisHash);
+export const storedSiteAccounts = useIndexedStorage(
+    makeIndexedStorageAccessor<Record<string, string[]>>('local', ChromeStorageKey.SiteAccounts),
+    getGenesisHash
+);
 export const storedLog = makeStorageAccessor<Log[]>('local', ChromeStorageKey.Log);
 
 export const sessionOpenPrompt = makeStorageAccessor<boolean>('session', ChromeStorageKey.OpenPrompt);

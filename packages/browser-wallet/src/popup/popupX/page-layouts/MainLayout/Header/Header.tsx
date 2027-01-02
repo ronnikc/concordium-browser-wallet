@@ -2,11 +2,13 @@ import React, { useEffect } from 'react';
 
 import { Connection, Fullscreen, MenuButton, MenuTiles } from '@popup/popupX/page-layouts/MainLayout/Header/components';
 import clsx from 'clsx';
+import AgentEntry from '@popup/popupX/pages/AgentWallet/Entry';
 import AccountSelector from './components/AccountSelector';
 
 const background = document.getElementsByClassName('bg').item(0);
 
 type HeaderProps = {
+    canSelectAccount?: boolean;
     isScrolling: boolean;
     hideMenu: boolean;
     menuOpen: boolean;
@@ -17,6 +19,7 @@ type HeaderProps = {
 };
 
 export default function Header({
+    canSelectAccount,
     isScrolling,
     hideMenu,
     hideConnection,
@@ -39,13 +42,17 @@ export default function Header({
         <div className={clsx('main-header', isScrolling && 'scroll-border')}>
             <div className="main-header__top">
                 <Fullscreen />
-                <Connection hideConnection={hideConnection} />
+                {!hideConnection && !menuOpen && !accountOpen && <AgentEntry />}
+                <Connection
+                    hideConnection={hideConnection}
+                    onOpen={canSelectAccount && !menuOpen ? () => setAccountOpen(false) : undefined}
+                />
             </div>
             <div className="main-header__bottom">
                 <MenuButton setMenuOpen={setMenuOpen} menuOpen={menuOpen} hideMenu={hideMenu} />
             </div>
             <MenuTiles menuOpen={menuOpen} setMenuOpen={setMenuOpen} />
-            <AccountSelector showAccountSelector={accountOpen} onUpdateSelectedAccount={() => setAccountOpen(false)} />
+            {accountOpen && <AccountSelector onUpdateSelectedAccount={() => setAccountOpen(false)} />}
         </div>
     );
 }

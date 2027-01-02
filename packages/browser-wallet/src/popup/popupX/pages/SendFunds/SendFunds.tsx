@@ -33,9 +33,10 @@ import { useAccountInfo } from '@popup/shared/AccountInfoListenerContext';
 import { useGetTransactionFee } from '@popup/shared/utils/transaction-helpers';
 import { TokenPickerVariant } from '@popup/popupX/shared/Form/TokenAmount/View';
 import { encodeMemo, parseTokenAmount } from '@popup/popupX/shared/utils/helpers';
-import { grpcClientAtom } from '@popup/store/settings';
+import { grpcClientAtom, networkConfigurationAtom } from '@popup/store/settings';
 import { logError } from '@shared/utils/log-helpers';
 import FullscreenNotice from '@popup/popupX/shared/FullscreenNotice';
+import AccountRecipient from './AccountRecipient';
 import SendFundsConfirm from './Confirm';
 import { CIS2_TRANSFER_NRG_OFFSET, useTokenMetadata } from './util';
 
@@ -44,14 +45,16 @@ export type SendFundsLocationState = TokenPickerVariant;
 
 function SendFunds({ address }: SendFundsProps) {
     const { t } = useTranslation('x', { keyPrefix: 'sendFunds' });
-    const { state } = useLocation() as { state: SendFundsLocationState | null };
+    const { state: location } = useLocation() as { state: SendFundsLocationState | { to: string } | null };
+    const state = location && 'tokenType' in location ? location : null;
     const credential = useCredential(address.address);
     const grpcClient = useAtomValue(grpcClientAtom);
     const form = useForm<AmountReceiveForm>({
         mode: 'all',
         defaultValues: {
             token: state ?? { tokenType: 'ccd' },
-            amount: '0.00',
+            amount: '',
+            receiver: location && 'to' in location ? location.to : undefined,
         },
     });
     const accountInfo = useAccountInfo(credential);
@@ -78,7 +81,7 @@ function SendFunds({ address }: SendFundsProps) {
 
                 let tokenAmount: bigint;
                 try {
-                    tokenAmount = parseTokenAmount(amount, metadata.decimals);
+                    tokenAmount = parseTokenAmount(amount || '0', metadata.decimals);
                 } catch {
                     return undefined;
                 }
@@ -97,12 +100,19 @@ function SendFunds({ address }: SendFundsProps) {
                 return getFee(AccountTransactionType.Update, payload);
             }
             if (token?.tokenType === 'plt') {
+                if (metadata?.decimals === undefined) return undefined;
+                let tokenAmount: bigint;
+                try {
+                    tokenAmount = parseTokenAmount(amount || '0', metadata.decimals);
+                } catch {
+                    return undefined;
+                }
                 const ops = [
                     {
                         [TokenOperationType.Transfer]: {
                             amount: TokenAmountPlt.fromJSON({
-                                value: parseTokenAmount(amount, metadata?.decimals).toString(),
-                                decimals: metadata?.decimals || 0,
+                                value: tokenAmount.toString(),
+                                decimals: metadata.decimals,
                             }),
                             recipient: CborAccountAddress.fromAccountAddress(address),
                             memo: memo ? CborMemo.fromString(memo) : undefined,
@@ -135,20 +145,26 @@ function SendFunds({ address }: SendFundsProps) {
             return undefined;
         },
         logError,
-        [token, address, amount, memo, contractClient]
+        [token, address, amount, memo, contractClient, metadata?.decimals, getFee]
     );
 
+    const [sending, setSending] = useState(false);
     const [showConfirmationPage, setShowConfirmationPage] = useState(false);
-    const onSubmit = () => setShowConfirmationPage(true);
+    const onSubmit = () => {
+        if (fee && metadata && !metadata.moduleState?.denyList) setShowConfirmationPage(true);
+    };
 
-    if (accountInfo === undefined) {
+    if (credential === undefined || accountInfo === undefined) {
         return null;
     }
 
     return (
         <>
-            <FullscreenNotice open={showConfirmationPage} onClose={() => setShowConfirmationPage(false)}>
-                {fee && <SendFundsConfirm sender={address} values={form.getValues()} fee={fee} />}
+            <FullscreenNotice
+                open={showConfirmationPage}
+                onClose={sending ? undefined : () => setShowConfirmationPage(false)}
+            >
+                {fee && <SendFundsConfirm onBusy={setSending} sender={address} values={form.getValues()} fee={fee} />}
             </FullscreenNotice>
             <Page className="send-funds-container">
                 <div className="send-funds-scroll-wrapper">
@@ -163,6 +179,7 @@ function SendFunds({ address }: SendFundsProps) {
                                 <TokenAmount
                                     buttonMaxLabel={t('sendMax')}
                                     receiver
+                                    receiverPicker={<AccountRecipient sender={address.address} form={form} />}
                                     fee={fee ?? CcdAmount.zero()}
                                     form={form}
                                     accountInfo={accountInfo}
@@ -174,7 +191,7 @@ function SendFunds({ address }: SendFundsProps) {
                 </div>
                 <Page.Footer>
                     <Button.Main
-                        disabled={!form.formState.isValid || metadata?.moduleState?.denyList}
+                        disabled={!form.formState.isValid || !fee || !metadata || metadata.moduleState?.denyList}
                         onClick={form.handleSubmit(onSubmit)}
                         label={t('continue')}
                     />
@@ -186,9 +203,10 @@ function SendFunds({ address }: SendFundsProps) {
 
 export default function Loader() {
     const params = useParams();
+    const { genesisHash } = useAtomValue(networkConfigurationAtom);
     if (params.account === undefined) {
         // No account address passed in the url.
         return <Navigate to="../" />;
     }
-    return <SendFunds address={AccountAddress.fromBase58(params.account)} />;
+    return <SendFunds key={`${genesisHash}:${params.account}`} address={AccountAddress.fromBase58(params.account)} />;
 }

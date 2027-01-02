@@ -22,20 +22,20 @@ import Text from '@popup/popupX/shared/Text';
 import Arrow from '@assets/svgX/arrow-right.svg';
 import Note from '@assets/svgX/note.svg';
 import Card from '@popup/popupX/shared/Card';
-import {
-    displayNameAndSplitAddress,
-    displaySplitAddress,
-    useSelectedCredential,
-} from '@popup/shared/utils/account-helpers';
+import { displayNameAndSplitAddress, displaySplitAddress, useCredential } from '@popup/shared/utils/account-helpers';
 import { AmountReceiveForm } from '@popup/popupX/shared/Form/TokenAmount/View';
-import { ensureDefined } from '@shared/utils/basic-helpers';
 import { CCD_METADATA } from '@shared/constants/token-metadata';
 import { encodeMemo, formatCcdAmount, parseCcdAmount, parseTokenAmount } from '@popup/popupX/shared/utils/helpers';
-import { useTransactionSubmit } from '@popup/shared/utils/transaction-helpers';
+import {
+    TransactionSubmitError,
+    TransactionSubmitErrorType,
+    useTransactionSubmit,
+} from '@popup/shared/utils/transaction-helpers';
 import Button from '@popup/popupX/shared/Button';
 import { grpcClientAtom } from '@popup/store/settings';
 import { logError } from '@shared/utils/log-helpers';
 import { submittedTransactionRoute } from '@popup/popupX/constants/routes';
+import useSendGuard from './useSendGuard';
 
 import { CIS2_TRANSFER_NRG_OFFSET, showToken, useTokenMetadata } from './util';
 import {
@@ -57,14 +57,16 @@ const getTransactionType = (tokenType: string, memo?: string) => {
 };
 
 type Props = {
+    onBusy?(busy: boolean): void;
     sender: AccountAddress.Type;
     values: AmountReceiveForm;
     fee: CcdAmount.Type;
 };
 
-export default function SendFundsConfirm({ values, fee, sender }: Props) {
+export default function SendFundsConfirm({ values, fee, sender, onBusy }: Props) {
+    const { run, status, disabled } = useSendGuard(onBusy);
     const { t } = useTranslation('x', { keyPrefix: 'sendFunds' });
-    const credential = ensureDefined(useSelectedCredential(), 'Expected selected account to be available');
+    const credential = useCredential(sender.address);
     const tokenMetadata = useTokenMetadata(values.token, sender);
     const nav = useNavigate();
     const tokenName = useMemo(() => {
@@ -107,14 +109,14 @@ export default function SendFundsConfirm({ values, fee, sender }: Props) {
     };
 
     const createPltPayload = () => {
-        if (values.token.tokenType !== 'plt') return undefined;
+        if (values.token.tokenType !== 'plt' || tokenMetadata?.decimals === undefined) return undefined;
 
         const ops = [
             {
                 [TokenOperationType.Transfer]: {
                     amount: TokenAmount.fromJSON({
-                        value: parseTokenAmount(values.amount, tokenMetadata?.decimals).toString(),
-                        decimals: tokenMetadata?.decimals || 0,
+                        value: parseTokenAmount(values.amount, tokenMetadata.decimals).toString(),
+                        decimals: tokenMetadata.decimals,
                     }),
                     recipient: CborAccountAddress.fromAccountAddress(receiver),
                     memo: values.memo ? CborMemo.fromString(values.memo) : undefined,
@@ -157,10 +159,12 @@ export default function SendFundsConfirm({ values, fee, sender }: Props) {
             return undefined;
         },
         logError,
-        [values.token, sender, values.receiver, values.memo, contractClient]
+        [values.token, sender, values.receiver, values.memo, values.amount, tokenMetadata?.decimals, contractClient]
     );
 
+    const unavailable = !credential || !tokenMetadata || !!tokenMetadata.moduleState?.denyList;
     const submit = async () => {
+        if (unavailable) return;
         if (payload === undefined || tokenName === undefined) {
             throw Error('Payload could not be created...');
         }
@@ -204,8 +208,22 @@ export default function SendFundsConfirm({ values, fee, sender }: Props) {
                 )}
             </Card>
 
+            {(status === 'insufficientFunds' || status === 'unconfirmed') && (
+                <p role="alert">{status === 'insufficientFunds' ? t('insufficientFunds') : t('unconfirmed')}</p>
+            )}
             <Page.Footer>
-                <Button.Main onClick={submit} label={t('sendFunds')} disabled={payload === undefined} />
+                <Button.Main
+                    onClick={() =>
+                        run(
+                            submit,
+                            (error) =>
+                                error instanceof TransactionSubmitError &&
+                                error.type === TransactionSubmitErrorType.InsufficientFunds
+                        )
+                    }
+                    label={status === 'sending' ? t('sending') : t('sendFunds')}
+                    disabled={disabled || unavailable || payload === undefined || tokenName === undefined}
+                />
             </Page.Footer>
         </Page>
     );
